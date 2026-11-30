@@ -31,16 +31,12 @@ impl ArchivedDirectory {
         let entries = &self.entries;
 
         let idx = entries
-            .binary_search_by(|e| cmp_key_path(e.path.as_str(), &path))
+            .binary_search_by(|e| cmp_key_path(e.path.as_str(), path))
             .ok()?;
 
         let file = &entries[idx];
 
         Some(file)
-    }
-
-    pub fn len(&self) -> usize {
-        self.entries.len()
     }
 
     pub fn iter_all(&self) -> impl Iterator<Item = (&str, &[u8])> {

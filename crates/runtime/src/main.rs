@@ -74,7 +74,7 @@ impl App {
 
         Self {
             project,
-            window: None.into(),
+            window: None,
             webview: None,
         }
     }

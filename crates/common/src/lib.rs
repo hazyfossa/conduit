@@ -41,7 +41,7 @@ impl Deref for ProjectData {
 }
 
 impl ProjectData {
-    pub fn load_from_bytes<'a>(bytes: &'a [u8]) -> Result<&'a Self> {
+    pub fn load_from_bytes(bytes: &[u8]) -> Result<&Self> {
         rkyv::access::<Self, rkyv::rancor::Error>(bytes).context("Data decoding error")
     }
 
