@@ -88,15 +88,17 @@ impl App {
     fn create_webview(&mut self) -> Result<()> {
         let window = &self.current_window()?;
 
-        let index_url = format!("bundled://{}", self.project.index);
+        // TODO: switch domains (multi-bundle)
+        let index_url = format!("bundled://conduit/{}", self.project.index);
+        println!("index: {}", &self.project.index);
 
         let ipc_host = create_ipc_host();
         let asset_handler = create_asset_handler(self.project);
 
-        let environment = WebviewEnv::builder()
-            .user_data_folder(self.cache_dir())
-            .define_over_com()
-            .context("Failed to define webview environment")?;
+        // let environment = WebviewEnv::builder()
+        //     .user_data_folder(self.cache_dir())
+        //     .define_over_com()
+        //     .context("Failed to define webview environment")?;
 
         let webview_settings = WebViewBuilder::new()
             .with_url(index_url)
@@ -104,8 +106,8 @@ impl App {
             .with_custom_protocol("bundled".to_string(), asset_handler)
             .with_new_window_req_handler(handle_window_request)
             .with_devtools(self.project.is_debug())
-            .with_default_context_menus(self.project.is_debug())
-            .with_environment(environment);
+            .with_default_context_menus(self.project.is_debug());
+        // .with_environment(environment);
 
         let webview = webview_settings.build(window)?;
         self.webview.replace(webview);
@@ -188,7 +190,10 @@ impl ApplicationHandler<ActionEvent> for App {
 
 pub fn init_tracing() {
     use tracing_subscriber::{Layer, layer::SubscriberExt, util::SubscriberInitExt};
-    use winwin::tracing_layer::WinDebug;
+    use winwin::{
+        messagebox::{Icon, Message, Okay},
+        tracing_layer::WinDebug,
+    };
 
     let layer = tracing_subscriber::fmt::layer()
         .with_ansi(false)
@@ -196,6 +201,18 @@ pub fn init_tracing() {
         .with_filter(WinDebug);
 
     tracing_subscriber::registry().with(layer).init();
+
+    std::panic::set_hook(Box::new(|info| {
+        let text = info
+            .payload_as_str()
+            .unwrap_or("[Not even a message could be recovered]");
+
+        let _ = Message::builder()
+            .icon(Icon::Error)
+            .title("Critical error")
+            .text(text)
+            .display::<Okay>();
+    }));
 }
 
 pub static EVENT_LOOP: OnceLock<EventLoopProxy<ActionEvent>> = OnceLock::new();

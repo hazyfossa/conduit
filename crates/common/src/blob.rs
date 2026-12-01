@@ -3,6 +3,8 @@ use std::cmp::Ordering;
 use camino::{Utf8Component, Utf8Path};
 use rkyv::{Archive, Serialize};
 
+// TODO: check that encoding supports UTF8 end-to-end
+
 #[derive(Archive, Serialize)]
 pub struct File {
     path: String,
@@ -79,17 +81,16 @@ pub mod write {
     use super::*;
 
     fn encode_file(root: &Utf8Path, path: Utf8PathBuf) -> Result<File> {
-        let rel = path
-            .strip_prefix(root)
-            .context("walk escaped from directory root")?;
-
-        let path = relative_key(rel);
         let mime_type = mime_guess2::from_path(&path).first().map(|m| m.to_string());
 
         let data = fs::read(&path)?;
 
+        let rel = path
+            .strip_prefix(root)
+            .context("walk escaped from directory root")?;
+
         Ok(File {
-            path,
+            path: rel.to_string(),
             mime_type,
             data,
         })
@@ -119,16 +120,16 @@ pub mod write {
         Ok(Directory { entries })
     }
 
-    fn relative_key(rel: &Utf8Path) -> String {
-        let mut key = String::new();
-        for comp in rel.components() {
-            if let Utf8Component::Normal(part) = comp {
-                if !key.is_empty() {
-                    key.push('/');
-                }
-                key.push_str(part);
-            }
-        }
-        key
-    }
+    // fn file_key(rel: &Utf8Path) -> String {
+    //     let mut key = String::new();
+    //     for comp in rel.components() {
+    //         if let Utf8Component::Normal(part) = comp {
+    //             if !key.is_empty() {
+    //                 key.push('/');
+    //             }
+    //             key.push_str(part);
+    //         }
+    //     }
+    //     key
+    // }
 }

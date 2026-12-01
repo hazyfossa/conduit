@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use crate::utils::http::{RequestData, ResponseData, http_err};
 use conduit_common::Project;
 use wry::http::{HeaderValue, Method, Response, StatusCode, header::CONTENT_TYPE};
@@ -8,17 +10,7 @@ pub fn create_asset_handler(project: Project) -> impl Fn(&str, RequestData) -> R
             return http_err(StatusCode::METHOD_NOT_ALLOWED);
         }
 
-        let subproject = request.uri().host().unwrap_or_default();
-        let resource = request.uri().path();
-
-        // TODO: for an empty subproject (request resource from root),
-        // this will likely fail because of unneccessary '/' prefix.
-        // TODO: ponder whether making subprojects completely different
-        // (trust) domains is the right call
-        let mut path = format!("{subproject}/{resource}");
-        if path.ends_with('/') {
-            path.push_str("index.html");
-        }
+        let path = request.uri().path().trim_start_matches('/');
 
         match project.assets.get(&path) {
             Some(file) => {
@@ -30,6 +22,21 @@ pub fn create_asset_handler(project: Project) -> impl Fn(&str, RequestData) -> R
                 }
 
                 response
+            }
+
+            None if project.is_debug() => {
+                let mut list =
+                    format!("Resource not found by path {path}. All bundled resources:\n");
+                for (path, _) in project.assets.iter_all() {
+                    list.push_str(path);
+                    list.push('\n');
+                }
+
+                let bytes = list.as_bytes().to_vec();
+                Response::builder()
+                    .status(StatusCode::NOT_FOUND)
+                    .body(Cow::Owned(bytes))
+                    .unwrap()
             }
 
             None => http_err(StatusCode::NOT_FOUND),

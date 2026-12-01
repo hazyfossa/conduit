@@ -1,4 +1,4 @@
-#![windows_subsystem = "windows"]
+// #![windows_subsystem = "windows"]
 
 use std::path::PathBuf;
 
@@ -9,6 +9,8 @@ use native_windows_gui as nwg;
 use nwd::NwgUi;
 use nwg::NativeUi;
 use winwin::resources::{ResourceUpdateTx, resource_kind};
+
+// TODO: check runtime version (and separate 'encoding' version)
 
 /// Package a web application into a single .exe
 #[derive(Default, NwgUi)]
