@@ -1,5 +1,5 @@
 #![windows_subsystem = "windows"]
-use std::sync::OnceLock;
+use std::{env, path::PathBuf, sync::OnceLock};
 
 use conduit_common::{Project, ProjectData, RESOURCE_ID};
 use eyre::{Context, OptionExt, Result};
@@ -12,9 +12,12 @@ use winit::{
     window::{Theme, Window, WindowId},
 };
 
-use winwin::resources::{current_resources, resource_kind};
+use winwin::{
+    resources::{current_resources, resource_kind},
+    webview_env::WebviewEnv,
+};
 use wry::{
-    NewWindowFeatures, NewWindowResponse, Rect, WebView, WebViewBuilder,
+    NewWindowFeatures, NewWindowResponse, Rect, WebView, WebViewBuilder, WebViewBuilderExtWindows,
     dpi::{LogicalPosition, LogicalSize},
 };
 
@@ -77,6 +80,11 @@ impl App {
         }
     }
 
+    fn cache_dir(&self) -> PathBuf {
+        let appdata = env::var_os("APPDATA").expect("APPDATA is not found");
+        PathBuf::from(appdata).join(self.project.name.as_str())
+    }
+
     fn create_webview(&mut self) -> Result<()> {
         let window = &self.current_window()?;
 
@@ -85,12 +93,19 @@ impl App {
         let ipc_host = create_ipc_host();
         let asset_handler = create_asset_handler(self.project);
 
+        let environment = WebviewEnv::builder()
+            .user_data_folder(self.cache_dir())
+            .define_over_com()
+            .context("Failed to define webview environment")?;
+
         let webview_settings = WebViewBuilder::new()
             .with_url(index_url)
             .with_ipc_handler(ipc_host)
             .with_custom_protocol("bundled".to_string(), asset_handler)
             .with_new_window_req_handler(handle_window_request)
-            .with_devtools(self.project.is_debug());
+            .with_devtools(self.project.is_debug())
+            .with_default_context_menus(self.project.is_debug())
+            .with_environment(environment);
 
         let webview = webview_settings.build(window)?;
         self.webview.replace(webview);

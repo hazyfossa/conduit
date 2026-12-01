@@ -3738,7 +3738,9 @@ dependencies = [
  "raw-window-handle",
  "tracing-core",
  "tracing-subscriber",
+ "webview2-com-sys",
  "windows",
+ "windows-core",
 ]
 
 [[package]]
