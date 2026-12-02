@@ -3,14 +3,14 @@ use serde::Deserialize;
 use wry::{dpi::PhysicalSize, http::Request};
 
 use crate::{
-    runtime::{App, EVENT_LOOP},
+    runtime::{App, RUNTIME_HANDLE, Runtime},
     utils::{warn::WarnExt, window::maybe_fullscreen},
 };
 
 pub type ActionEvent = Box<dyn Action>;
 
 pub fn create_ipc_host() -> impl Fn(Request<String>) {
-    let event_loop = EVENT_LOOP.get().unwrap();
+    let runtime = RUNTIME_HANDLE.get().unwrap();
 
     move |message: Request<String>| {
         let action: Option<Box<dyn Action>> = serde_json::from_str(message.body())
@@ -18,14 +18,28 @@ pub fn create_ipc_host() -> impl Fn(Request<String>) {
             .warn();
 
         if let Some(action) = action {
-            let _ = event_loop.send_event(action);
+            let _ = runtime.act_boxed(action);
         }
     }
 }
 
 #[typetag::deserialize(tag = "target")]
 pub trait Action: Send + Sync + 'static {
-    fn handle(&self, app: &mut App) -> Result<()>;
+    fn handle(&self) -> Result<()> {
+        panic!(
+            "implement one of three handling modes: `handle`, `handle_with_app`, `handle_with_runtime`"
+        )
+    }
+
+    fn handle_with_app(&self, app: &mut App) -> Result<()> {
+        let _ = app;
+        self.handle()
+    }
+
+    fn handle_with_runtime(&self, runtime: &Runtime, app: &mut App) -> Result<()> {
+        let _ = runtime;
+        self.handle_with_app(app)
+    }
 }
 
 #[derive(Deserialize)]
@@ -38,7 +52,7 @@ pub enum WindowAction {
 
 #[typetag::deserialize]
 impl Action for WindowAction {
-    fn handle(&self, app: &mut App) -> Result<()> {
+    fn handle_with_app(&self, app: &mut App) -> Result<()> {
         let window = app.current_window()?;
 
         match self {

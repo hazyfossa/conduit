@@ -17,7 +17,33 @@ use wry::{
     dpi::{LogicalPosition, LogicalSize},
 };
 
+pub type Runtime = winit::event_loop::ActiveEventLoop;
+
+pub struct RuntimeHandle {
+    event_proxy: EventLoopProxy<ActionEvent>,
+}
+
+impl RuntimeHandle {
+    fn open(event_loop: &EventLoop<ActionEvent>) -> Self {
+        let event_proxy = event_loop.create_proxy();
+        Self { event_proxy }
+    }
+
+    pub fn act(&self, action: impl Action) {
+        self.act_boxed(Box::new(action));
+    }
+
+    pub fn act_boxed(&self, action: Box<dyn Action>) {
+        let ret = self.event_proxy.send_event(action);
+
+        if ret.is_err() {
+            tracing::warn!("Cannot process action: event loop exited")
+        }
+    }
+}
+
 use crate::{
+    Action,
     actions::{ActionEvent, create_ipc_host},
     assets::create_asset_handler,
     utils::{
@@ -64,7 +90,7 @@ impl App {
         }
     }
 
-    fn data_dir(&self) -> PathBuf {
+    pub fn data_dir(&self) -> PathBuf {
         let appdata = env::var_os("APPDATA").expect("APPDATA is not found");
         PathBuf::from(appdata).join(self.project.name.as_str())
     }
@@ -169,20 +195,20 @@ impl ApplicationHandler<ActionEvent> for App {
         }
     }
 
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: ActionEvent) {
-        event.handle(self).warn();
+    fn user_event(&mut self, runtime: &Runtime, event: ActionEvent) {
+        event.handle_with_runtime(runtime, self).warn();
     }
 }
 
-pub static EVENT_LOOP: OnceLock<EventLoopProxy<ActionEvent>> = OnceLock::new();
+pub static RUNTIME_HANDLE: OnceLock<RuntimeHandle> = OnceLock::new();
 
 fn init_event_loop() -> Result<EventLoop<ActionEvent>> {
     let event_loop = EventLoop::with_user_event()
         .build()
         .context("Failed to build event loop")?;
 
-    let proxy = event_loop.create_proxy();
-    let _ = EVENT_LOOP.set(proxy);
+    let handle = RuntimeHandle::open(&event_loop);
+    let _ = RUNTIME_HANDLE.set(handle);
 
     Ok(event_loop)
 }
