@@ -3,7 +3,7 @@ use serde::Deserialize;
 use wry::{dpi::PhysicalSize, http::Request};
 
 use crate::{
-    App, EVENT_LOOP,
+    runtime::{App, EVENT_LOOP},
     utils::{warn::WarnExt, window::maybe_fullscreen},
 };
 

@@ -49,3 +49,47 @@ pub mod window {
         Ok(())
     }
 }
+
+pub mod tracing {
+    use tracing_subscriber::{Layer, layer::SubscriberExt, util::SubscriberInitExt};
+    use winwin::{
+        messagebox::{Icon, Message, Okay},
+        tracing_layer::WinDebug,
+    };
+
+    pub fn init_tracing() {
+        let layer = tracing_subscriber::fmt::layer()
+            .with_ansi(false)
+            .without_time()
+            .with_writer(WinDebug)
+            .with_filter(WinDebug);
+
+        tracing_subscriber::registry().with(layer).init();
+
+        std::panic::set_hook(Box::new(|info| {
+            let text = info
+                .payload_as_str()
+                .unwrap_or("[Not even a message could be recovered]");
+
+            let _ = Message::builder()
+                .icon(Icon::Error)
+                .title("Critical error")
+                .text(text)
+                .display::<Okay>();
+        }));
+    }
+}
+
+pub mod resources {
+    use conduit_common::{Project, ProjectData, RESOURCE_ID};
+    use eyre::{Context, OptionExt, Result};
+    use winwin::resources::{current_resources, resource_kind};
+
+    pub fn load_project_blob() -> Result<Project> {
+        let project_resource = current_resources()
+            .open::<resource_kind::Data>(RESOURCE_ID)?
+            .ok_or_eyre("Primary resource not found")?;
+
+        ProjectData::load_from_bytes(project_resource).context("Primary resource is corrupted")
+    }
+}
