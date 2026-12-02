@@ -7,9 +7,9 @@ use crate::{
     utils::{warn::WarnExt, window::maybe_fullscreen},
 };
 
-pub type ActionEvent = Box<dyn Action>;
+pub(crate) type ActionEvent = Box<dyn Action>;
 
-pub fn create_ipc_host() -> impl Fn(Request<String>) {
+pub(crate) fn create_ipc_host() -> impl Fn(Request<String>) {
     let runtime = RUNTIME_HANDLE.get().unwrap();
 
     move |message: Request<String>| {
@@ -23,7 +23,7 @@ pub fn create_ipc_host() -> impl Fn(Request<String>) {
     }
 }
 
-#[typetag::deserialize(tag = "target")]
+#[typetag::deserialize(tag = "action")]
 pub trait Action: Send + Sync + 'static {
     fn handle(&self) -> Result<()> {
         panic!(

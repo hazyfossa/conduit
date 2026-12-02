@@ -17,6 +17,16 @@ use wry::{
     dpi::{LogicalPosition, LogicalSize},
 };
 
+use crate::{
+    Action,
+    actions::{ActionEvent, create_ipc_host},
+    assets::create_asset_handler,
+    utils::{
+        warn::WarnExt,
+        window::{lock_aspect_ratio, maybe_fullscreen},
+    },
+};
+
 pub type Runtime = winit::event_loop::ActiveEventLoop;
 
 pub struct RuntimeHandle {
@@ -41,16 +51,6 @@ impl RuntimeHandle {
         }
     }
 }
-
-use crate::{
-    Action,
-    actions::{ActionEvent, create_ipc_host},
-    assets::create_asset_handler,
-    utils::{
-        warn::WarnExt,
-        window::{lock_aspect_ratio, maybe_fullscreen},
-    },
-};
 
 fn handle_window_request(url: String, _features: NewWindowFeatures) -> NewWindowResponse {
     tracing::error!(
