@@ -34,7 +34,7 @@ pub mod http {
 }
 
 pub mod window {
-    use eyre::{Context, Result};
+    use eyre::Result;
     use winit::window::{Fullscreen, Window};
 
     pub fn maybe_fullscreen(value: bool) -> Option<Fullscreen> {

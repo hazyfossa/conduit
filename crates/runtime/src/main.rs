@@ -129,12 +129,13 @@ impl ApplicationHandler<ActionEvent> for App {
             self.project.height.to_native(),
         );
 
-        let fullscreen = false; // TODO: settings
+        let fullscreen = self.project.fullscreen;
+        let dark_theme = self.project.dark_theme;
 
         let window_attributes = Window::default_attributes()
             .with_title(title)
             .with_inner_size(size)
-            .with_theme(Some(Theme::Dark)) // TODO
+            .with_theme(dark_theme.then_some(Theme::Dark))
             .with_fullscreen(maybe_fullscreen(fullscreen));
 
         let window = event_loop
@@ -198,9 +199,9 @@ pub fn init_tracing() {
 
     let layer = tracing_subscriber::fmt::layer()
         .with_ansi(false)
+        .without_time()
         .with_writer(WinDebug)
-        .without_time();
-    // .with_filter(WinDebug); TODO
+        .with_filter(WinDebug);
 
     tracing_subscriber::registry().with(layer).init();
 

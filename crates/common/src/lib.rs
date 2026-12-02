@@ -24,6 +24,8 @@ pub struct Manifest {
     pub width: u16,
     pub height: u16,
     pub custom_cursor: bool,
+    pub fullscreen: bool,
+    pub dark_theme: bool,
 }
 
 #[derive(Debug, Archive, Serialize)]

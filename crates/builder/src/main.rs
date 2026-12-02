@@ -88,7 +88,7 @@ pub struct Builder {
     #[nwg_layout_item(layout: grid, col: 0, row: 6)]
     width_label: nwg::Label,
 
-    #[nwg_control(text: "800")]
+    #[nwg_control(text: "1280")]
     #[nwg_layout_item(layout: grid, col: 1, row: 6)]
     width_input: nwg::TextInput,
 
@@ -96,17 +96,25 @@ pub struct Builder {
     #[nwg_layout_item(layout: grid, col: 2, row: 6)]
     height_label: nwg::Label,
 
-    #[nwg_control(text: "600")]
+    #[nwg_control(text: "720")]
     #[nwg_layout_item(layout: grid, col: 3, row: 6)]
     height_input: nwg::TextInput,
 
     #[nwg_control(text: "Release")]
-    #[nwg_layout_item(layout: grid, col: 0, row: 7, col_span: 2)]
+    #[nwg_layout_item(layout: grid, col: 0, row: 7, col_span: 1)]
     release_check: nwg::CheckBox,
 
     #[nwg_control(text: "Custom cursor")]
-    #[nwg_layout_item(layout: grid, col: 2, row: 7, col_span: 2)]
+    #[nwg_layout_item(layout: grid, col: 1, row: 7, col_span: 1)]
     cursor_check: nwg::CheckBox,
+
+    #[nwg_control(text: "Dark theme")]
+    #[nwg_layout_item(layout: grid, col: 2, row: 7, col_span: 1)]
+    dark_theme_check: nwg::CheckBox,
+
+    #[nwg_control(text: "Fullscreen")]
+    #[nwg_layout_item(layout: grid, col: 3, row: 7, col_span: 1)]
+    fullscreen_check: nwg::CheckBox,
 
     #[nwg_control(text: "Build")]
     #[nwg_layout_item(layout: grid, col: 0, row: 8, col_span: 4)]
@@ -172,10 +180,12 @@ impl Builder {
             name: self.field(&self.name_input)?,
             version: self.field(&self.version_input)?,
             index: self.field(&self.index_input)?,
-            release: self.release_check.check_state() == nwg::CheckBoxState::Checked,
+            release: self.check(&self.release_check),
             width: self.dimension(&self.width_input)?,
             height: self.dimension(&self.height_input)?,
-            custom_cursor: self.cursor_check.check_state() == nwg::CheckBoxState::Checked,
+            custom_cursor: self.check(&self.cursor_check),
+            dark_theme: self.check(&self.dark_theme_check),
+            fullscreen: self.check(&self.fullscreen_check),
         };
 
         let project_bundle =
@@ -201,6 +211,10 @@ impl Builder {
             return Err(eyre!("A value is missing"));
         }
         Ok(text)
+    }
+
+    fn check(&self, input: &nwg::CheckBox) -> bool {
+        input.check_state() == nwg::CheckBoxState::Checked
     }
 
     fn path(&self, input: &nwg::TextInput) -> Result<PathBuf> {
