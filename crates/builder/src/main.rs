@@ -1,5 +1,4 @@
-// #![windows_subsystem = "windows"]
-
+#![windows_subsystem = "windows"]
 use std::path::PathBuf;
 
 use conduit_common::{Manifest, RESOURCE_ID, bundle_project};

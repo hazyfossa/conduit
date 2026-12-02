@@ -90,7 +90,6 @@ impl App {
 
         // TODO: switch domains (multi-bundle)
         let index_url = format!("bundled://conduit/{}", self.project.index);
-        println!("index: {}", &self.project.index);
 
         let ipc_host = create_ipc_host();
         let asset_handler = create_asset_handler(self.project);
@@ -143,7 +142,9 @@ impl ApplicationHandler<ActionEvent> for App {
             .context("Failed to create window")
             .unwrap();
 
-        lock_aspect_ratio(&window);
+        lock_aspect_ratio(&window)
+            .context("Failed to lock window aspect ratio")
+            .unwrap();
 
         if self.project.custom_cursor {
             window.set_cursor_visible(false);

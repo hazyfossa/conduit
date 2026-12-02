@@ -15,7 +15,7 @@ pub mod blob;
 
 pub const RESOURCE_ID: &str = "CONDUIT";
 
-#[derive(Archive, Serialize)]
+#[derive(Debug, Archive, Serialize)]
 pub struct Manifest {
     pub name: String,
     pub version: String, // TODO: read from windows' native resource
@@ -26,7 +26,7 @@ pub struct Manifest {
     pub custom_cursor: bool,
 }
 
-#[derive(Archive, Serialize)]
+#[derive(Debug, Archive, Serialize)]
 #[rkyv(archived = ProjectData)]
 pub struct ProjectBuilder {
     pub assets: Directory,
@@ -58,6 +58,7 @@ pub fn bundle_project(path: &std::path::Path, manifest: Manifest) -> Result<Alig
     let assets = blob::write::encode_dir(path)?;
 
     let builder = ProjectBuilder { manifest, assets };
+    println!("{builder:?}");
 
     rkyv::to_bytes::<rancor::Error>(&builder).context("Failed to serialize")
 }

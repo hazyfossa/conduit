@@ -34,15 +34,18 @@ pub mod http {
 }
 
 pub mod window {
+    use eyre::{Context, Result};
     use winit::window::{Fullscreen, Window};
 
     pub fn maybe_fullscreen(value: bool) -> Option<Fullscreen> {
         value.then_some(Fullscreen::Borderless(None))
     }
 
-    pub fn lock_aspect_ratio(window: &Window) {
+    pub fn lock_aspect_ratio(window: &Window) -> Result<()> {
         let size = window.inner_size();
         let aspect_ratio = size.width as f64 / size.height as f64;
-        winwin::aspect_ratio::lock_aspect_ratio(window, aspect_ratio)
+
+        winwin::aspect_ratio::lock_aspect_ratio(window, aspect_ratio)?;
+        Ok(())
     }
 }

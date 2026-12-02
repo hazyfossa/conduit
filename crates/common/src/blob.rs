@@ -1,4 +1,4 @@
-use std::cmp::Ordering;
+use std::{cmp::Ordering, fmt::Debug};
 
 use camino::{Utf8Component, Utf8Path};
 use rkyv::{Archive, Serialize};
@@ -12,6 +12,12 @@ pub struct File {
     data: Vec<u8>,
 }
 
+impl Debug for File {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.path)
+    }
+}
+
 impl ArchivedFile {
     pub fn data(&self) -> &[u8] {
         &self.data
@@ -22,7 +28,7 @@ impl ArchivedFile {
     }
 }
 
-#[derive(Archive, Serialize)]
+#[derive(Debug, Archive, Serialize)]
 #[allow(unused, reason = "only the archived variant is used")]
 pub struct Directory {
     entries: Vec<File>,
@@ -89,8 +95,10 @@ pub mod write {
             .strip_prefix(root)
             .context("walk escaped from directory root")?;
 
+        let path = rel.to_string().replace('\\', "/");
+
         Ok(File {
-            path: rel.to_string(),
+            path,
             mime_type,
             data,
         })
@@ -119,17 +127,4 @@ pub mod write {
 
         Ok(Directory { entries })
     }
-
-    // fn file_key(rel: &Utf8Path) -> String {
-    //     let mut key = String::new();
-    //     for comp in rel.components() {
-    //         if let Utf8Component::Normal(part) = comp {
-    //             if !key.is_empty() {
-    //                 key.push('/');
-    //             }
-    //             key.push_str(part);
-    //         }
-    //     }
-    //     key
-    // }
 }
