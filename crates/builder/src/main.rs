@@ -1,238 +1,241 @@
 #![windows_subsystem = "windows"]
-use std::path::PathBuf;
 
-use conduit_common::{Manifest, RESOURCE_ID, bundle_project};
-use eyre::{Context, Result, eyre};
-use native_windows_derive as nwd;
+mod dsl;
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use argh::FromArgs;
+use conduit_common::Manifest;
+use conduit_common::{RESOURCE_ID, bundle_project};
+use eyre::{Context, Result, bail, ensure};
 use native_windows_gui as nwg;
-use nwd::NwgUi;
 use nwg::NativeUi;
 use winwin::resources::{ResourceUpdateTx, resource_kind};
 
 // TODO: check runtime version (and separate 'encoding' version)
 
-/// Package a web application into a single .exe
-#[derive(Default, NwgUi)]
-pub struct Builder {
-    #[nwg_control(size: (540, 500), position: (300, 200), title: "Conduit Builder", flags: "WINDOW|VISIBLE|RESIZABLE")]
-    #[nwg_events( OnWindowClose: [nwg::stop_thread_dispatch()] )]
-    window: nwg::Window,
+crate::options! {
+    window: { title: "Conduit Builder", size: (540, 500), columns: 4 },
+    about: "Package a web application into a single .exe",
+    action: build,
 
-    #[nwg_layout(parent: window, margin: [10, 10, 10, 10], spacing: 5)]
-    grid: nwg::GridLayout,
+    /// runtime executable
+    file "Runtime" runtime: PathBuf = "conduit-runtime.exe" "Executable (*.exe)|Any (*.*)";
 
-    #[nwg_control(text: "Runtime")]
-    #[nwg_layout_item(layout: grid, col: 0, row: 0)]
-    runtime_label: nwg::Label,
+    /// directory holding the static assets to bundle.
+    dir "Assets" assets: PathBuf = "assets";
 
-    #[nwg_control(text: "conduit-runtime.exe", focus: true)]
-    #[nwg_layout_item(layout: grid, col: 1, row: 0, col_span: 2)]
-    runtime_input: nwg::TextInput,
+    /// executable to write the packaged app into.
+    save "Target" target: PathBuf = "app.exe" "Executable (*.exe)|Any (*.*)";
 
-    #[nwg_control(text: "...")]
-    #[nwg_layout_item(layout: grid, col: 3, row: 0)]
-    #[nwg_events( OnButtonClick: [Builder::pick_runtime] )]
-    runtime_browse: nwg::Button,
+    /// application name, as it shows up in the packaged manifest.
+    text "Name" name: String = "My app";
 
-    #[nwg_control(text: "Assets")]
-    #[nwg_layout_item(layout: grid, col: 0, row: 1)]
-    assets_label: nwg::Label,
+    /// application version, as it shows up in the packaged manifest.
+    text "Version" version: String = "0.1.0";
 
-    #[nwg_control(text: "assets")]
-    #[nwg_layout_item(layout: grid, col: 1, row: 1, col_span: 2)]
-    assets_input: nwg::TextInput,
+    /// asset served for the root url.
+    text "Index" index: String = "index.html";
 
-    #[nwg_control(text: "...")]
-    #[nwg_layout_item(layout: grid, col: 3, row: 1)]
-    #[nwg_events( OnButtonClick: [Builder::pick_assets] )]
-    assets_browse: nwg::Button,
+    /// width of the application window, in pixels.
+    number "Width" width: u16 = 1280;
 
-    #[nwg_control(text: "Target")]
-    #[nwg_layout_item(layout: grid, col: 0, row: 2)]
-    target_label: nwg::Label,
+    /// height of the application window, in pixels.
+    number "Height" height: u16 = 720;
 
-    #[nwg_control(text: "app.exe")]
-    #[nwg_layout_item(layout: grid, col: 1, row: 2, col_span: 2)]
-    target_input: nwg::TextInput,
+    /// ship without the debug tooling.
+    check "Release" release: bool = false;
 
-    #[nwg_control(text: "...")]
-    #[nwg_layout_item(layout: grid, col: 3, row: 2)]
-    #[nwg_events( OnButtonClick: [Builder::pick_target] )]
-    target_browse: nwg::Button,
+    /// keep the page cursor instead of the system one.
+    check "Custom cursor" custom_cursor: bool = false;
 
-    #[nwg_control(text: "Name")]
-    #[nwg_layout_item(layout: grid, col: 0, row: 3)]
-    name_label: nwg::Label,
+    /// draw the window with the dark theme.
+    check "Dark theme" dark_theme: bool = false;
 
-    #[nwg_control(text: "My app")]
-    #[nwg_layout_item(layout: grid, col: 1, row: 3, col_span: 3)]
-    name_input: nwg::TextInput,
-
-    #[nwg_control(text: "Version")]
-    #[nwg_layout_item(layout: grid, col: 0, row: 4)]
-    version_label: nwg::Label,
-
-    #[nwg_control(text: "0.1.0")]
-    #[nwg_layout_item(layout: grid, col: 1, row: 4, col_span: 3)]
-    version_input: nwg::TextInput,
-
-    #[nwg_control(text: "Index")]
-    #[nwg_layout_item(layout: grid, col: 0, row: 5)]
-    index_label: nwg::Label,
-
-    #[nwg_control(text: "index.html")]
-    #[nwg_layout_item(layout: grid, col: 1, row: 5, col_span: 3)]
-    index_input: nwg::TextInput,
-
-    #[nwg_control(text: "Width")]
-    #[nwg_layout_item(layout: grid, col: 0, row: 6)]
-    width_label: nwg::Label,
-
-    #[nwg_control(text: "1280")]
-    #[nwg_layout_item(layout: grid, col: 1, row: 6)]
-    width_input: nwg::TextInput,
-
-    #[nwg_control(text: "Height")]
-    #[nwg_layout_item(layout: grid, col: 2, row: 6)]
-    height_label: nwg::Label,
-
-    #[nwg_control(text: "720")]
-    #[nwg_layout_item(layout: grid, col: 3, row: 6)]
-    height_input: nwg::TextInput,
-
-    #[nwg_control(text: "Release")]
-    #[nwg_layout_item(layout: grid, col: 0, row: 7, col_span: 1)]
-    release_check: nwg::CheckBox,
-
-    #[nwg_control(text: "Custom cursor")]
-    #[nwg_layout_item(layout: grid, col: 1, row: 7, col_span: 1)]
-    cursor_check: nwg::CheckBox,
-
-    #[nwg_control(text: "Dark theme")]
-    #[nwg_layout_item(layout: grid, col: 2, row: 7, col_span: 1)]
-    dark_theme_check: nwg::CheckBox,
-
-    #[nwg_control(text: "Fullscreen")]
-    #[nwg_layout_item(layout: grid, col: 3, row: 7, col_span: 1)]
-    fullscreen_check: nwg::CheckBox,
-
-    #[nwg_control(text: "Build")]
-    #[nwg_layout_item(layout: grid, col: 0, row: 8, col_span: 4)]
-    #[nwg_events( OnButtonClick: [Builder::build_package] )]
-    build_button: nwg::Button,
-
-    #[nwg_control(text: "Ready")]
-    #[nwg_layout_item(layout: grid, col: 0, row: 9, col_span: 4)]
-    status: nwg::Label,
-
-    #[nwg_resource(title: "Pick conduit-runtime.exe", action: nwg::FileDialogAction::Open, filters: "Executable (*.exe)|Any (*.*)")]
-    runtime_dialog: nwg::FileDialog,
-
-    #[nwg_resource(title: "Pick the asset directory", action: nwg::FileDialogAction::OpenDirectory)]
-    assets_dialog: nwg::FileDialog,
-
-    #[nwg_resource(title: "Pick the target .exe", action: nwg::FileDialogAction::Save, filters: "Executable (*.exe)|Any (*.*)")]
-    target_dialog: nwg::FileDialog,
+    /// start the application full screen.
+    check "Fullscreen" fullscreen: bool = false;
 }
 
-impl Builder {
-    fn pick_runtime(&self) {
-        self.choose(&self.runtime_dialog, &self.runtime_input);
-    }
-
-    fn pick_assets(&self) {
-        self.choose(&self.assets_dialog, &self.assets_input);
-    }
-
-    fn pick_target(&self) {
-        self.choose(&self.target_dialog, &self.target_input);
-    }
-
-    fn choose(&self, dialog: &nwg::FileDialog, input: &nwg::TextInput) {
-        if !dialog.run(Some(&self.window)) {
-            return;
-        }
-
-        if let Ok(path) = dialog.get_selected_item() {
-            input.set_text(&path.to_string_lossy());
+impl Options {
+    /// The part of the settings that travels inside the packaged executable.
+    pub fn manifest(&self) -> Manifest {
+        Manifest {
+            name: self.name.clone(),
+            version: self.version.clone(),
+            release: self.release,
+            index: self.index.clone(),
+            width: self.width,
+            height: self.height,
+            custom_cursor: self.custom_cursor,
+            fullscreen: self.fullscreen,
+            dark_theme: self.dark_theme,
         }
     }
 
-    fn build_package(&self) {
-        match self.package() {
-            Ok(target) => {
-                self.status.set_text(&format!("Built {}", target.display()));
-                nwg::modal_info_message(&self.window, "Built", &target.display().to_string());
-            }
-            Err(report) => {
-                self.status.set_text("Build failed");
-                nwg::modal_error_message(&self.window, "Build failed", &format!("{report:?}"));
-            }
+    /// One line description of the run, used to echo what the command line asked
+    /// for before the work starts.
+    pub fn summary(&self) -> String {
+        let mut flags = Vec::new();
+        if self.release {
+            flags.push("release");
         }
-    }
-
-    fn package(&self) -> Result<PathBuf> {
-        let runtime = self.path(&self.runtime_input)?;
-        let assets = self.path(&self.assets_input)?;
-        let target = self.path(&self.target_input)?;
-
-        let manifest = Manifest {
-            name: self.field(&self.name_input)?,
-            version: self.field(&self.version_input)?,
-            index: self.field(&self.index_input)?,
-            release: self.check(&self.release_check),
-            width: self.dimension(&self.width_input)?,
-            height: self.dimension(&self.height_input)?,
-            custom_cursor: self.check(&self.cursor_check),
-            dark_theme: self.check(&self.dark_theme_check),
-            fullscreen: self.check(&self.fullscreen_check),
-        };
-
-        let project_bundle =
-            bundle_project(&assets, manifest).context("Failed to bundle the project")?;
-
-        std::fs::copy(&runtime, &target).context("Failed to write target.exe")?;
-
-        let mut update = ResourceUpdateTx::open(&target, true)
-            .context("Failed to open target.exe for resource update")?;
-        update
-            .write::<resource_kind::Data>(RESOURCE_ID, &project_bundle)
-            .context("Failed to write the bundled resources")?;
-        update
-            .commit()
-            .context("Failed to commit the bundled resources")?;
-
-        Ok(target)
-    }
-
-    fn field(&self, input: &nwg::TextInput) -> Result<String> {
-        let text = input.text().trim().to_string();
-        if text.is_empty() {
-            return Err(eyre!("A value is missing"));
+        if self.custom_cursor {
+            flags.push("custom cursor");
         }
-        Ok(text)
+        if self.dark_theme {
+            flags.push("dark theme");
+        }
+        if self.fullscreen {
+            flags.push("fullscreen");
+        }
+
+        format!(
+            "{} {} ({}x{}, {})",
+            self.name,
+            self.version,
+            self.width,
+            self.height,
+            if flags.is_empty() {
+                "debug".to_string()
+            } else {
+                flags.join(", ")
+            },
+        )
     }
 
-    fn check(&self, input: &nwg::CheckBox) -> bool {
-        input.check_state() == nwg::CheckBoxState::Checked
-    }
+    fn validate(&self) -> Result<()> {
+        ensure!(
+            self.runtime.is_file(),
+            "{} is not a file",
+            self.runtime.display()
+        );
+        ensure!(
+            self.assets.is_dir(),
+            "{} is not a directory",
+            self.assets.display()
+        );
+        ensure!(
+            !self.target.exists() || self.target.is_file(),
+            "{} is not a file",
+            self.target.display()
+        );
 
-    fn path(&self, input: &nwg::TextInput) -> Result<PathBuf> {
-        Ok(PathBuf::from(self.field(input)?))
-    }
+        if self.target == self.runtime {
+            bail!("The target would overwrite the runtime itself");
+        }
 
-    fn dimension(&self, input: &nwg::TextInput) -> Result<u16> {
-        self.field(input)?
-            .parse()
-            .map_err(|err: std::num::ParseIntError| eyre!(err))
+        for (label, value) in [
+            ("Name", &self.name),
+            ("Version", &self.version),
+            ("Index", &self.index),
+        ] {
+            ensure!(!value.trim().is_empty(), "{label} is missing");
+        }
+
+        ensure!(
+            self.width != 0 && self.height != 0,
+            "The window size must not be zero"
+        );
+
+        Ok(())
     }
 }
 
-fn main() {
-    nwg::init().expect("Failed to init Native Windows GUI");
-    nwg::Font::set_global_family("Segoe UI").expect("Failed to set the default font");
+/// Clones the runtime into the target and embeds the bundled assets in it.
+pub fn build(options: &Options) -> Result<PathBuf> {
+    options.validate()?;
 
-    let _builder = Builder::build_ui(Default::default()).expect("Failed to build the UI");
+    let project_bundle = bundle_project(&options.assets, options.manifest())
+        .context("Failed to bundle the project")?;
 
-    nwg::dispatch_thread_events();
+    std::fs::copy(&options.runtime, &options.target)
+        .context("Failed to write the target executable")?;
+
+    let mut update = ResourceUpdateTx::open(&options.target, true)
+        .context("Failed to open the target executable for a resource update")?;
+    update
+        .write::<resource_kind::Data>(RESOURCE_ID, &project_bundle)
+        .context("Failed to write the bundled resources")?;
+    update
+        .commit()
+        .context("Failed to commit the bundled resources")?;
+
+    Ok(options.target.clone())
+}
+
+/// The binary is a windows subsystem application, so the loader never gives it the
+/// console of the shell that started it. Until this returns, nothing printed here
+/// would be visible.
+fn attach_console() {
+    use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+
+    // Safety: attaching rewires this process' own standard handles, and failing to
+    // attach (started from Explorer, say) only means the output has nowhere to go.
+    unsafe {
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
+pub fn cli() -> ExitCode {
+    attach_console();
+
+    let mut argv = std::env::args_os();
+    let program = argv
+        .next()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .unwrap_or_default();
+
+    let program = Path::new(&program)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("conduit-builder");
+
+    // Paths with invalid encoding still bundle: the asset format is UTF-8 only.
+    let args: Vec<String> = argv.map(|arg| arg.to_string_lossy().into_owned()).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+
+    let cli = match Cli::from_args(&[program], &args) {
+        Ok(cli) => cli,
+        Err(exit) => {
+            return match exit.status {
+                Ok(()) => {
+                    println!("{}", exit.output);
+                    ExitCode::SUCCESS
+                }
+                Err(()) => {
+                    eprintln!(
+                        "{}\nRun {program} --help for more information.",
+                        exit.output
+                    );
+                    ExitCode::FAILURE
+                }
+            };
+        }
+    };
+
+    let options = cli.options();
+    println!("{} -> {}", options.summary(), options.target.display());
+    println!("  runtime: {}", options.runtime.display());
+    println!("  assets: {}", options.assets.display());
+
+    match build(&options) {
+        Ok(target) => {
+            println!("Built {}", target.display());
+            ExitCode::SUCCESS
+        }
+        Err(report) => {
+            eprintln!("{report:?}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    if std::env::args_os().nth(1).is_none() {
+        Gui::run();
+        return ExitCode::SUCCESS;
+    } else {
+        cli()
+    }
 }

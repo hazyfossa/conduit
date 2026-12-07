@@ -60,7 +60,6 @@ pub fn bundle_project(path: &std::path::Path, manifest: Manifest) -> Result<Alig
     let assets = blob::write::encode_dir(path)?;
 
     let builder = ProjectBuilder { manifest, assets };
-    println!("{builder:?}");
 
     rkyv::to_bytes::<rancor::Error>(&builder).context("Failed to serialize")
 }

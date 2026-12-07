@@ -8,5 +8,5 @@ build-all *args:
 clippy:
     cargo clippy --target x86_64-pc-windows-msvc
 
-open-builder:
-    ./target/x86_64-pc-windows-msvc/release/conduit-builder.exe
+builder *args:
+    ./target/x86_64-pc-windows-msvc/release/conduit-builder.exe {{args}}
