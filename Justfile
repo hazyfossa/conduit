@@ -1,12 +1,9 @@
-build-builder *args:
-    cargo xwin build -p conduit-builder --target x86_64-pc-windows-msvc {{args}}
+build package *args:
+	MBX_LINKER=system cargo xwin build -p conduit-{{package}} --target x86_64-pc-windows-msvc {{args}}
 
-build-runtime *args:
-    cargo xwin build -p conduit-runtime --target x86_64-pc-windows-msvc {{args}}
-
-build *args:
-    @just build-runtime {{args}}
-    @just build-builder {{args}}
+build-all *args:
+    @just build runtime {{args}}
+    @just build builder {{args}}
 
 clippy:
     cargo clippy --target x86_64-pc-windows-msvc

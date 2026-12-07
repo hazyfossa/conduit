@@ -1,3 +1,4 @@
+#![windows_subsystem = "windows"]
 use conduit_runtime::*;
 
 use actions::WindowAction::SetTitle;
