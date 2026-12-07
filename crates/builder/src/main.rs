@@ -2,10 +2,9 @@
 
 mod dsl;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
-use argh::FromArgs;
 use conduit_common::Manifest;
 use conduit_common::{RESOURCE_ID, bundle_project};
 use eyre::{Context, Result, bail, ensure};
@@ -73,37 +72,6 @@ impl Options {
         }
     }
 
-    /// One line description of the run, used to echo what the command line asked
-    /// for before the work starts.
-    pub fn summary(&self) -> String {
-        let mut flags = Vec::new();
-        if self.release {
-            flags.push("release");
-        }
-        if self.custom_cursor {
-            flags.push("custom cursor");
-        }
-        if self.dark_theme {
-            flags.push("dark theme");
-        }
-        if self.fullscreen {
-            flags.push("fullscreen");
-        }
-
-        format!(
-            "{} {} ({}x{}, {})",
-            self.name,
-            self.version,
-            self.width,
-            self.height,
-            if flags.is_empty() {
-                "debug".to_string()
-            } else {
-                flags.join(", ")
-            },
-        )
-    }
-
     fn validate(&self) -> Result<()> {
         ensure!(
             self.runtime.is_file(),
@@ -164,78 +132,6 @@ pub fn build(options: &Options) -> Result<PathBuf> {
     Ok(options.target.clone())
 }
 
-/// The binary is a windows subsystem application, so the loader never gives it the
-/// console of the shell that started it. Until this returns, nothing printed here
-/// would be visible.
-fn attach_console() {
-    use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
-
-    // Safety: attaching rewires this process' own standard handles, and failing to
-    // attach (started from Explorer, say) only means the output has nowhere to go.
-    unsafe {
-        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
-    }
-}
-
-pub fn cli() -> ExitCode {
-    attach_console();
-
-    let mut argv = std::env::args_os();
-    let program = argv
-        .next()
-        .map(|arg| arg.to_string_lossy().into_owned())
-        .unwrap_or_default();
-
-    let program = Path::new(&program)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("conduit-builder");
-
-    // Paths with invalid encoding still bundle: the asset format is UTF-8 only.
-    let args: Vec<String> = argv.map(|arg| arg.to_string_lossy().into_owned()).collect();
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-
-    let cli = match Cli::from_args(&[program], &args) {
-        Ok(cli) => cli,
-        Err(exit) => {
-            return match exit.status {
-                Ok(()) => {
-                    println!("{}", exit.output);
-                    ExitCode::SUCCESS
-                }
-                Err(()) => {
-                    eprintln!(
-                        "{}\nRun {program} --help for more information.",
-                        exit.output
-                    );
-                    ExitCode::FAILURE
-                }
-            };
-        }
-    };
-
-    let options = cli.options();
-    println!("{} -> {}", options.summary(), options.target.display());
-    println!("  runtime: {}", options.runtime.display());
-    println!("  assets: {}", options.assets.display());
-
-    match build(&options) {
-        Ok(target) => {
-            println!("Built {}", target.display());
-            ExitCode::SUCCESS
-        }
-        Err(report) => {
-            eprintln!("{report:?}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
 fn main() -> ExitCode {
-    if std::env::args_os().nth(1).is_none() {
-        Gui::run();
-        return ExitCode::SUCCESS;
-    } else {
-        cli()
-    }
+    Options::run_app()
 }

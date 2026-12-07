@@ -3,22 +3,24 @@
 //! [`options!`] turns one declarative list of settings into everything the
 //! application needs:
 //!
-//! * `Options` — the typed description of a single packaging run,
+//! * `Options` — the typed description of a single packaging run, plus the
+//!   `run_app` entry point that picks a front-end,
 //! * `Cli` — an `argh` command line where every setting is an optional flag that
 //!   falls back to the default declared in the list,
 //! * `Gui` — a `native-windows-gui` form where every setting is a labelled editor,
 //!   laid out by [`GridFlow`] instead of hand-written grid coordinates.
 //!
 //! A setting is one line. The leading keyword picks the widget, the rest is the
-//! rust field and its default:
+//! rust field and its default. The doc comment is reused three times: rustdoc, the
+//! flag help, and the tooltip of the form controls.
 //!
 //! ```ignore
 //! options! {
 //!     window: { title: "Conduit Builder", size: (540, 500), columns: 4 },
 //!     about: "Package a web application into a single .exe",
-//!     action: crate::package::build,
+//!     action: build,
 //!
-//!     /// Shown as the form label and as the `--runtime` help.
+//!     /// runtime executable
 //!     file "Runtime" runtime: PathBuf = "conduit-runtime.exe" "Executable (*.exe)|Any (*.*)";
 //!     text "Name" name: String = "My app";
 //!     number "Width" width: u16 = 1280;
@@ -40,6 +42,9 @@
 //! The kind also decides how the value reaches the command line: `check` becomes
 //! a switch, everything else an option. A checked setting therefore has to start
 //! unchecked, because an argh switch cannot express a default of `true`.
+//!
+//! [`helpers`] holds the front-end code the generated entry point calls into, so
+//! the application itself is only the setting list and the action.
 
 use std::fmt::Display;
 use std::path::PathBuf;
@@ -48,7 +53,8 @@ use std::str::FromStr;
 use eyre::{Result, eyre};
 use native_windows_gui as nwg;
 
-/// Bridges a setting's rust type with the literal written in the DSL.
+/// Bridges a setting's rust type with the literal written in the DSL, and with the
+/// text a front-end shows for it.
 ///
 /// A trait instead of `into()`, because the type of an integer literal that only
 /// has to satisfy `Into<u16>` is ambiguous.
@@ -56,6 +62,8 @@ pub trait Setting: Sized {
     type Source;
 
     fn from_source(source: Self::Source) -> Self;
+
+    fn shown(&self) -> String;
 }
 
 impl Setting for PathBuf {
@@ -63,6 +71,10 @@ impl Setting for PathBuf {
 
     fn from_source(source: Self::Source) -> Self {
         PathBuf::from(source)
+    }
+
+    fn shown(&self) -> String {
+        self.display().to_string()
     }
 }
 
@@ -72,6 +84,10 @@ impl Setting for String {
     fn from_source(source: Self::Source) -> Self {
         source.to_string()
     }
+
+    fn shown(&self) -> String {
+        self.clone()
+    }
 }
 
 impl Setting for bool {
@@ -79,6 +95,10 @@ impl Setting for bool {
 
     fn from_source(source: Self::Source) -> Self {
         source
+    }
+
+    fn shown(&self) -> String {
+        self.to_string()
     }
 }
 
@@ -88,6 +108,10 @@ impl Setting for u16 {
     fn from_source(source: Self::Source) -> Self {
         source
     }
+
+    fn shown(&self) -> String {
+        self.to_string()
+    }
 }
 
 impl Setting for u32 {
@@ -95,6 +119,10 @@ impl Setting for u32 {
 
     fn from_source(source: Self::Source) -> Self {
         source
+    }
+
+    fn shown(&self) -> String {
+        self.to_string()
     }
 }
 
@@ -179,86 +207,114 @@ macro_rules! options {
         action: $action:path,
         $($fields:tt)*
     ) => {
-        $crate::options!(@field_list $title $size $columns $about $action [] $($fields)*);
+        $crate::options!(@field_list $title $size $columns $about $action [] [] [] $($fields)*);
     };
 
     // ------------------------------------------------------------------
     // Parsing. Every kind collapses into one canonical tuple, so the
     // generating rules never see the kind keyword again:
     //
-    //   ( docs... label name type default widget span editor picker )
+    //   ( docs... label name type default widget span editor picker tooltip )
+    //
+    // Attributes are peeled one at a time because `#[doc = $text]` cannot live in
+    // the same repetition as `#[$attr:meta]`, and the doc comment has to be read
+    // twice: once as an attribute for rustdoc and argh, once as the tooltip text.
     // ------------------------------------------------------------------
 
     (@field_list $title:tt $size:tt $columns:tt $about:tt $action:tt [$($done:tt)*]
-        $(#[$attr:meta])* text $label:literal $name:ident : $ty:tt = $default:literal ;
-        $($rest:tt)*) =>
+        [$($docs:tt)*] [$($others:tt)*] #[doc = $tip:literal] $($rest:tt)*) =>
+    {
+        $crate::options!(@field_list $title $size $columns $about $action [$($done)*]
+            [$($docs)* $tip] [$($others)*] $($rest)*);
+    };
+
+    (@field_list $title:tt $size:tt $columns:tt $about:tt $action:tt [$($done:tt)*]
+        [$($docs:tt)*] [$($others:tt)*] #[$attr:meta] $($rest:tt)*) =>
+    {
+        $crate::options!(@field_list $title $size $columns $about $action [$($done)*]
+            [$($docs)*] [$($others)* $attr] $($rest)*);
+    };
+
+    (@field_list $title:tt $size:tt $columns:tt $about:tt $action:tt [$($done:tt)*]
+        [$($docs:tt)*] [$($others:tt)*]
+        text $label:literal $name:ident : $ty:tt = $default:literal ; $($rest:tt)*) =>
     {
         $crate::options!(@field_list $title $size $columns $about $action
-            [$($done)* ($(#[$attr])* $label $name $ty $default entry 4 3 [none])]
-            $($rest)*
+            [$($done)* ( $(#[$others])* $(#[doc = $docs])* $label $name $ty $default
+                entry 4 3 [none] [ $($docs)* ] )]
+            [] [] $($rest)*
         );
     };
 
     (@field_list $title:tt $size:tt $columns:tt $about:tt $action:tt [$($done:tt)*]
-        $(#[$attr:meta])* number $label:literal $name:ident : $ty:tt = $default:literal ;
-        $($rest:tt)*) =>
+        [$($docs:tt)*] [$($others:tt)*]
+        number $label:literal $name:ident : $ty:tt = $default:literal ; $($rest:tt)*) =>
     {
         $crate::options!(@field_list $title $size $columns $about $action
-            [$($done)* ($(#[$attr])* $label $name $ty $default num 2 1 [none])]
-            $($rest)*
+            [$($done)* ( $(#[$others])* $(#[doc = $docs])* $label $name $ty $default
+                num 2 1 [none] [ $($docs)* ] )]
+            [] [] $($rest)*
         );
     };
 
     (@field_list $title:tt $size:tt $columns:tt $about:tt $action:tt [$($done:tt)*]
-        $(#[$attr:meta])* file $label:literal $name:ident : $ty:tt = $default:literal $filter:literal ;
+        [$($docs:tt)*] [$($others:tt)*]
+        file $label:literal $name:ident : $ty:tt = $default:literal $filter:literal ;
         $($rest:tt)*) =>
     {
         $crate::options!(@field_list $title $size $columns $about $action
-            [$($done)* ($(#[$attr])* $label $name $ty $default entry 4 2 [picker Open "Pick " $filter])]
-            $($rest)*
+            [$($done)* ( $(#[$others])* $(#[doc = $docs])* $label $name $ty $default
+                entry 4 2 [picker Open "Pick " $filter] [ $($docs)* ] )]
+            [] [] $($rest)*
         );
     };
 
     (@field_list $title:tt $size:tt $columns:tt $about:tt $action:tt [$($done:tt)*]
-        $(#[$attr:meta])* save $label:literal $name:ident : $ty:tt = $default:literal $filter:literal ;
+        [$($docs:tt)*] [$($others:tt)*]
+        save $label:literal $name:ident : $ty:tt = $default:literal $filter:literal ;
         $($rest:tt)*) =>
     {
         $crate::options!(@field_list $title $size $columns $about $action
-            [$($done)* ($(#[$attr])* $label $name $ty $default entry 4 2 [picker Save "Save " $filter])]
-            $($rest)*
+            [$($done)* ( $(#[$others])* $(#[doc = $docs])* $label $name $ty $default
+                entry 4 2 [picker Save "Save " $filter] [ $($docs)* ] )]
+            [] [] $($rest)*
         );
     };
 
     // nwg splits filters on '|' and requires "Name(pattern)" per chunk, so the
     // directory picker carries a placeholder the parser accepts.
     (@field_list $title:tt $size:tt $columns:tt $about:tt $action:tt [$($done:tt)*]
-        $(#[$attr:meta])* dir $label:literal $name:ident : $ty:tt = $default:literal ;
-        $($rest:tt)*) =>
+        [$($docs:tt)*] [$($others:tt)*]
+        dir $label:literal $name:ident : $ty:tt = $default:literal ; $($rest:tt)*) =>
     {
         $crate::options!(@field_list $title $size $columns $about $action
-            [$($done)* ($(#[$attr])* $label $name $ty $default entry 4 2 [picker OpenDirectory "Pick " "Folder (*)"])]
-            $($rest)*
+            [$($done)* ( $(#[$others])* $(#[doc = $docs])* $label $name $ty $default
+                entry 4 2 [picker OpenDirectory "Pick " "Folder (*)"] [ $($docs)* ] )]
+            [] [] $($rest)*
         );
     };
 
     (@field_list $title:tt $size:tt $columns:tt $about:tt $action:tt [$($done:tt)*]
-        $(#[$attr:meta])* check $label:literal $name:ident : bool = false ;
-        $($rest:tt)*) =>
+        [$($docs:tt)*] [$($others:tt)*]
+        check $label:literal $name:ident : bool = false ; $($rest:tt)*) =>
     {
         $crate::options!(@field_list $title $size $columns $about $action
-            [$($done)* ($(#[$attr])* $label $name bool false toggle 1 1 [none])]
-            $($rest)*
+            [$($done)* ( $(#[$others])* $(#[doc = $docs])* $label $name bool false
+                toggle 1 1 [none] [ $($docs)* ] )]
+            [] [] $($rest)*
         );
     };
 
     (@field_list $title:tt $size:tt $columns:tt $about:tt $action:tt [$($done:tt)*]
-        $(#[$attr:meta])* check $label:literal $name:ident : bool = true ;
+        [$($docs:tt)*] [$($others:tt)*] check $label:literal $name:ident : bool = true ;
         $($rest:tt)*) =>
     {
         $crate::options!(@switch_cannot_default_to_true);
     };
 
-    (@field_list $title:tt $size:tt $columns:tt $about:tt $action:tt [$($done:tt)*]) => {
+    (@field_list $title:tt $size:tt $columns:tt $about:tt $action:tt [$($done:tt)*]
+        [$($docs:tt)*] [$($others:tt)*]) =>
+    {
         $crate::options!(@emit $title $size $columns $about $action $($done)*);
     };
 
@@ -279,10 +335,25 @@ macro_rules! options {
         $crate::options!(@option_defaults [] $($fields)*);
         $crate::options!(@cli_struct $about [] $($fields)*);
         $crate::options!(@cli_impl self options [] $($fields)*);
+        $crate::options!(@cli_command $action self options lines [] $($fields)*);
         $crate::options!(@gui_fields $title $size [] $($fields)*);
         $crate::options!(@gui_layout $columns self flow [] $($fields)*);
         $crate::options!(@gui_read self [] $($fields)*);
         $crate::options!(@gui_pick [] $($fields)*);
+        $crate::options!(@gui_tips self [] $($fields)*);
+
+        impl Options {
+            /// Runs the form when there is nothing to parse, the command line
+            /// otherwise.
+            pub fn run_app() -> ::std::process::ExitCode {
+                if $crate::dsl::helpers::is_gui() {
+                    Gui::run();
+                    ::std::process::ExitCode::SUCCESS
+                } else {
+                    $crate::dsl::helpers::cli::run::<Cli>()
+                }
+            }
+        }
 
         impl Gui {
             /// Shows the form and blocks until its window is closed.
@@ -292,12 +363,13 @@ macro_rules! options {
 
                 let _form = Gui::build_ui(Gui::default()).expect("Failed to build the UI");
                 _form.layout();
+                _form.tips();
 
                 nwg::dispatch_thread_events();
             }
 
             fn build(&self) {
-                $crate::dsl::gui::report(
+                $crate::dsl::helpers::gui::report(
                     &self.window,
                     &self.status,
                     self.read().and_then(|options| ($action)(&options)),
@@ -310,7 +382,7 @@ macro_rules! options {
 
     (@option_fields [$($acc:tt)*]
         ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt $widget:ident
-            $span:literal $editor:literal $browse:tt) $($rest:tt)*) =>
+            $span:literal $editor:literal $browse:tt $tip:tt) $($rest:tt)*) =>
     {
         $crate::options!(@option_fields [$($acc)* $(#[$attr])* pub $name: $ty,] $($rest)*);
     };
@@ -325,7 +397,7 @@ macro_rules! options {
 
     (@option_defaults [$($acc:tt)*]
         ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt $widget:ident
-            $span:literal $editor:literal $browse:tt) $($rest:tt)*) =>
+            $span:literal $editor:literal $browse:tt $tip:tt) $($rest:tt)*) =>
     {
         $crate::options!(@option_defaults
             [$($acc)* $name: <$ty as $crate::dsl::Setting>::from_source($default),]
@@ -347,7 +419,7 @@ macro_rules! options {
 
     (@cli_struct $about:literal [$($acc:tt)*]
         ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt
-            toggle $span:literal $editor:literal $browse:tt) $($rest:tt)*) =>
+            toggle $span:literal $editor:literal $browse:tt $tip:tt) $($rest:tt)*) =>
     {
         $crate::options!(@cli_struct $about
             [$($acc)* $(#[$attr])* #[argh(switch)] pub $name: bool,]
@@ -357,7 +429,7 @@ macro_rules! options {
 
     (@cli_struct $about:literal [$($acc:tt)*]
         ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt $widget:ident
-            $span:literal $editor:literal $browse:tt) $($rest:tt)*) =>
+            $span:literal $editor:literal $browse:tt $tip:tt) $($rest:tt)*) =>
     {
         $crate::options!(@cli_struct $about
             [$($acc)* $(#[$attr])* #[argh(option)] pub $name: Option<$ty>,]
@@ -381,7 +453,7 @@ macro_rules! options {
 
     (@cli_impl $self:tt $options:tt [$($acc:tt)*]
         ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt
-            toggle $span:literal $editor:literal $browse:tt) $($rest:tt)*) =>
+            toggle $span:literal $editor:literal $browse:tt $tip:tt) $($rest:tt)*) =>
     {
         $crate::options!(@cli_impl $self $options
             [$($acc)* $options.$name = $self.$name;]
@@ -391,7 +463,7 @@ macro_rules! options {
 
     (@cli_impl $self:tt $options:tt [$($acc:tt)*]
         ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt $widget:ident
-            $span:literal $editor:literal $browse:tt) $($rest:tt)*) =>
+            $span:literal $editor:literal $browse:tt $tip:tt) $($rest:tt)*) =>
     {
         $crate::options!(@cli_impl $self $options
             [$($acc)* if let Some(value) = $self.$name.clone() { $options.$name = value; }]
@@ -410,11 +482,39 @@ macro_rules! options {
         }
     };
 
+    (@cli_command $action:tt $self:tt $options:tt $lines:tt [$($acc:tt)*]
+        ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt $widget:ident
+            $span:literal $editor:literal $browse:tt $tip:tt) $($rest:tt)*) =>
+    {
+        $crate::options!(@cli_command $action $self $options $lines
+            [
+                $($acc)*
+                $lines.push(format!("{}: {}", $label, <$ty as $crate::dsl::Setting>::shown(&$options.$name)));
+            ]
+            $($rest)*
+        );
+    };
+
+    (@cli_command $action:tt $self:ident $options:ident $lines:ident [$($acc:tt)*]) => {
+        impl $crate::dsl::helpers::cli::Command for Cli {
+            fn plan(&$self) -> ::std::string::String {
+                let $options = $self.options();
+                let mut $lines = Vec::new();
+                $($acc)*
+                $lines.join("\n")
+            }
+
+            fn call(&$self) -> ::eyre::Result<::std::path::PathBuf> {
+                ($action)(&$self.options())
+            }
+        }
+    };
+
     // ---- Gui ----
 
     (@gui_fields $title:literal $size:tt [$($acc:tt)*]
         ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt
-            toggle $span:literal $editor:literal $browse:tt) $($rest:tt)*) =>
+            toggle $span:literal $editor:literal $browse:tt $tip:tt) $($rest:tt)*) =>
     {
         $crate::options!(@gui_fields $title $size
             [$($acc)*
@@ -427,7 +527,7 @@ macro_rules! options {
 
     (@gui_fields $title:literal $size:tt [$($acc:tt)*]
         ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt num
-            $span:literal $editor:literal $browse:tt) $($rest:tt)*) =>
+            $span:literal $editor:literal $browse:tt $tip:tt) $($rest:tt)*) =>
     {
         $crate::options!(@gui_fields $title $size
             [$($acc)*
@@ -443,7 +543,7 @@ macro_rules! options {
 
     (@gui_fields $title:literal $size:tt [$($acc:tt)*]
         ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:literal entry
-            $span:literal $editor:literal [none]) $($rest:tt)*) =>
+            $span:literal $editor:literal [none] $tip:tt) $($rest:tt)*) =>
     {
         $crate::options!(@gui_fields $title $size
             [$($acc)*
@@ -459,8 +559,8 @@ macro_rules! options {
 
     (@gui_fields $title:literal $size:tt [$($acc:tt)*]
         ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:literal entry
-            $span:literal $editor:literal [picker $action:ident $prefix:literal $filter:literal])
-            $($rest:tt)*) =>
+            $span:literal $editor:literal [picker $action:ident $prefix:literal $filter:literal]
+            $tip:tt) $($rest:tt)*) =>
     {
         $crate::options!(@gui_fields $title $size
             [$($acc)*
@@ -504,13 +604,16 @@ macro_rules! options {
 
                 #[nwg_control(text: "Ready", parent: window)]
                 status: nwg::Label,
+
+                #[nwg_resource]
+                tooltip: nwg::Tooltip,
             }
         }
     };
 
     (@gui_layout $columns:literal $self:tt $flow:tt [$($acc:tt)*]
         ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt
-            toggle $span:literal $editor:literal $browse:tt) $($rest:tt)*) =>
+            toggle $span:literal $editor:literal $browse:tt $tip:tt) $($rest:tt)*) =>
     {
         $crate::options!(@gui_layout $columns $self $flow
             [$($acc)* $flow.group(1).cell(1, &$self.[< $name _check >]).end();]
@@ -520,7 +623,7 @@ macro_rules! options {
 
     (@gui_layout $columns:literal $self:tt $flow:tt [$($acc:tt)*]
         ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt $widget:ident
-            $span:literal $editor:literal [none]) $($rest:tt)*) =>
+            $span:literal $editor:literal [none] $tip:tt) $($rest:tt)*) =>
     {
         $crate::options!(@gui_layout $columns $self $flow
             [$($acc)* $flow.group($span)
@@ -534,7 +637,7 @@ macro_rules! options {
 
     (@gui_layout $columns:literal $self:tt $flow:tt [$($acc:tt)*]
         ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt $widget:ident
-            $span:literal $editor:literal $browse:tt) $($rest:tt)*) =>
+            $span:literal $editor:literal $browse:tt $tip:tt) $($rest:tt)*) =>
     {
         $crate::options!(@gui_layout $columns $self $flow
             [$($acc)* $flow.group($span)
@@ -561,7 +664,7 @@ macro_rules! options {
 
     (@gui_read $self:tt [$($acc:tt)*]
         ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt
-            toggle $span:literal $editor:literal $browse:tt) $($rest:tt)*) =>
+            toggle $span:literal $editor:literal $browse:tt $tip:tt) $($rest:tt)*) =>
     {
         $crate::options!(@gui_read $self
             [$($acc)* $name: $crate::dsl::flag(&$self.[< $name _check >]),]
@@ -571,7 +674,7 @@ macro_rules! options {
 
     (@gui_read $self:tt [$($acc:tt)*]
         ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt $widget:ident
-            $span:literal $editor:literal $browse:tt) $($rest:tt)*) =>
+            $span:literal $editor:literal $browse:tt $tip:tt) $($rest:tt)*) =>
     {
         $crate::options!(@gui_read $self
             [$($acc)* $name: $crate::dsl::read::<$ty>(&$self.[< $name _input >], $label)?,]
@@ -595,13 +698,13 @@ macro_rules! options {
 
     (@gui_pick [$($acc:tt)*]
         ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt $widget:ident
-            $span:literal $editor:literal [picker $action:ident $prefix:literal $filter:literal])
-            $($rest:tt)*) =>
+            $span:literal $editor:literal [picker $action:ident $prefix:literal $filter:literal]
+            $tip:tt) $($rest:tt)*) =>
     {
         $crate::options!(@gui_pick
             [$($acc)*
                 fn [< pick_ $name >](&self) {
-                    $crate::dsl::gui::pick(
+                    $crate::dsl::helpers::gui::pick(
                         &self.window,
                         &self.[< $name _dialog >],
                         &self.[< $name _input >],
@@ -614,7 +717,7 @@ macro_rules! options {
 
     (@gui_pick [$($acc:tt)*]
         ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt $widget:ident
-            $span:literal $editor:literal $browse:tt) $($rest:tt)*) =>
+            $span:literal $editor:literal $browse:tt $tip:tt) $($rest:tt)*) =>
     {
         $crate::options!(@gui_pick [$($acc)*] $($rest)*);
     };
@@ -626,35 +729,177 @@ macro_rules! options {
             }
         }
     };
+
+    // The doc comment doubles as the form tooltip, which a control only learns
+    // after it exists, so it happens in the same pass as the layout.
+
+    (@gui_tips $self:tt [$($acc:tt)*]
+        ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt toggle
+            $span:literal $editor:literal $browse:tt [$($tip:literal)+]) $($rest:tt)*) =>
+    {
+        $crate::options!(@gui_tips $self
+            [$($acc)* $self.tooltip.register(&$self.[< $name _check >], concat!($($tip)*).trim());]
+            $($rest)*
+        );
+    };
+
+    (@gui_tips $self:tt [$($acc:tt)*]
+        ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt $widget:ident
+            $span:literal $editor:literal $browse:tt [$($tip:literal)+]) $($rest:tt)*) =>
+    {
+        $crate::options!(@gui_tips $self
+            [$($acc)*
+                $self.tooltip.register(&$self.[< $name _label >], concat!($($tip)*).trim());
+                $self.tooltip.register(&$self.[< $name _input >], concat!($($tip)*).trim());
+            ]
+            $($rest)*
+        );
+    };
+
+    (@gui_tips $self:tt [$($acc:tt)*]
+        ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt $widget:ident
+            $span:literal $editor:literal $browse:tt []) $($rest:tt)*) =>
+    {
+        $crate::options!(@gui_tips $self [$($acc)*] $($rest)*);
+    };
+
+    (@gui_tips $self:ident [$($acc:tt)*]) => {
+        ::paste::paste! {
+            impl Gui {
+                /// Hands every doc comment to the control it describes.
+                fn tips(&$self) {
+                    $($acc)*
+                }
+            }
+        }
+    };
 }
 
-pub mod gui {
-    use std::path::PathBuf;
+/// Front-end code the generated entry point and forms call into.
+pub mod helpers {
+    pub fn is_gui() -> bool {
+        std::env::args_os().nth(1).is_none()
+    }
 
-    use eyre::Result;
-    use native_windows_gui as nwg;
+    pub mod cli {
+        use std::path::{Path, PathBuf};
+        use std::process::ExitCode;
 
-    /// Runs a picker and writes whatever the user chose into the editor.
-    pub fn pick(window: &nwg::Window, dialog: &nwg::FileDialog, input: &nwg::TextInput) {
-        if !dialog.run(Some(window)) {
-            return;
+        use argh::{EarlyExit, TopLevelCommand};
+        use eyre::Result;
+
+        /// A parsed command line that knows how to become a build.
+        pub trait Command: Sized + TopLevelCommand {
+            /// What is about to happen, echoed before the work starts.
+            fn plan(&self) -> String;
+
+            /// Does what the flags asked for.
+            fn call(&self) -> Result<PathBuf>;
         }
 
-        if let Ok(path) = dialog.get_selected_item() {
-            input.set_text(&path.to_string_lossy());
+        /// Parses the command line, echoes the plan and runs the build.
+        pub fn run<C: Command>() -> ExitCode {
+            attach_console();
+
+            let cli = match parse::<C>() {
+                Ok(cli) => cli,
+                Err(code) => return code,
+            };
+
+            let plan = cli.plan();
+            if !plan.is_empty() {
+                println!("{plan}");
+            }
+
+            report(cli.call())
+        }
+
+        fn attach_console() {
+            use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+
+            unsafe {
+                let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+            }
+        }
+
+        fn parse<C: TopLevelCommand>() -> Result<C, ExitCode> {
+            let mut argv = std::env::args_os();
+            let program = argv
+                .next()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let program = Path::new(&program)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("conduit-builder");
+
+            // Paths with invalid encoding still bundle: the asset format is UTF-8 only.
+            let args: Vec<String> = argv.map(|arg| arg.to_string_lossy().into_owned()).collect();
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+
+            C::from_args(&[program], &args).map_err(|early| early_exit(early, program))
+        }
+
+        /// Turns argh's early exit, which is either `--help` or a parsing error,
+        /// into a process status.
+        fn early_exit(early: EarlyExit, program: &str) -> ExitCode {
+            match early.status {
+                Ok(()) => {
+                    println!("{}", early.output);
+                    ExitCode::SUCCESS
+                }
+                Err(()) => {
+                    eprintln!(
+                        "{}\nRun {program} --help for more information.",
+                        early.output
+                    );
+                    ExitCode::FAILURE
+                }
+            }
+        }
+
+        fn report(outcome: Result<PathBuf>) -> ExitCode {
+            match outcome {
+                Ok(target) => {
+                    println!("Built {}", target.display());
+                    ExitCode::SUCCESS
+                }
+                Err(report) => {
+                    eprintln!("{report:?}");
+                    ExitCode::FAILURE
+                }
+            }
         }
     }
 
-    /// Shows the outcome of a build, both in the status line and as a dialog.
-    pub fn report(window: &nwg::Window, status: &nwg::Label, outcome: Result<PathBuf>) {
-        match outcome {
-            Ok(target) => {
-                status.set_text(&format!("Built {}", target.display()));
-                nwg::modal_info_message(window, "Built", &target.display().to_string());
+    pub mod gui {
+        use std::path::PathBuf;
+
+        use eyre::Result;
+        use native_windows_gui as nwg;
+
+        /// Runs a picker and writes whatever the user chose into the editor.
+        pub fn pick(window: &nwg::Window, dialog: &nwg::FileDialog, input: &nwg::TextInput) {
+            if !dialog.run(Some(window)) {
+                return;
             }
-            Err(report) => {
-                status.set_text("Build failed");
-                nwg::modal_error_message(window, "Build failed", &format!("{report:?}"));
+
+            if let Ok(path) = dialog.get_selected_item() {
+                input.set_text(&path.to_string_lossy());
+            }
+        }
+
+        /// Shows the outcome of a build, both in the status line and as a dialog.
+        pub fn report(window: &nwg::Window, status: &nwg::Label, outcome: Result<PathBuf>) {
+            match outcome {
+                Ok(target) => {
+                    status.set_text(&format!("Built {}", target.display()));
+                    nwg::modal_info_message(window, "Built", &target.display().to_string());
+                }
+                Err(report) => {
+                    status.set_text("Build failed");
+                    nwg::modal_error_message(window, "Build failed", &format!("{report:?}"));
+                }
             }
         }
     }
