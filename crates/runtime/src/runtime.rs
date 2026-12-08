@@ -104,18 +104,24 @@ impl App {
         let ipc_host = create_ipc_host();
         let asset_handler = create_asset_handler(self.project);
 
+        let theme = match self.project.dark_theme {
+            true => wry::Theme::Dark,
+            false => wry::Theme::Auto,
+        };
+
         let environment = WebviewEnv::builder()
             .user_data_folder(self.data_dir())
             .define_over_com()
             .context("Failed to define webview environment")?;
 
         let webview_settings = WebViewBuilder::new()
+            .with_theme(theme)
             .with_url(index_url)
             .with_ipc_handler(ipc_host)
-            .with_custom_protocol("bundled".to_string(), asset_handler)
-            .with_new_window_req_handler(handle_window_request)
             .with_devtools(self.project.is_debug())
+            .with_new_window_req_handler(handle_window_request)
             .with_default_context_menus(self.project.is_debug())
+            .with_custom_protocol("bundled".to_string(), asset_handler)
             .with_environment(environment);
 
         let webview = webview_settings.build(window)?;
