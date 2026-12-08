@@ -1,12 +1,7 @@
 use std::ops::Deref;
 
-#[cfg(feature = "blob-write")]
-use camino::Utf8Path;
-#[cfg(feature = "blob-write")]
-use eyre::ContextCompat;
 use eyre::{Context, Result};
 use rkyv::{Archive, Serialize};
-#[cfg(feature = "blob-write")]
 use rkyv::{rancor, util::AlignedVec};
 
 use crate::blob::Directory;
@@ -54,11 +49,7 @@ impl ProjectData {
 
 pub type Project = &'static ProjectData;
 
-#[cfg(feature = "blob-write")]
-pub fn bundle_project(path: &std::path::Path, manifest: Manifest) -> Result<AlignedVec> {
-    let path = Utf8Path::from_path(path).context("Only UTF-8 paths are supported")?;
-    let assets = blob::write::encode_dir(path)?;
-
+pub fn bundle_project(assets: Directory, manifest: Manifest) -> Result<AlignedVec> {
     let builder = ProjectBuilder { manifest, assets };
 
     rkyv::to_bytes::<rancor::Error>(&builder).context("Failed to serialize")

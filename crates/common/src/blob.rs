@@ -18,6 +18,16 @@ impl Debug for File {
     }
 }
 
+impl File {
+    pub fn new(path: String, mime_type: Option<String>, data: Vec<u8>) -> Self {
+        Self {
+            path,
+            mime_type,
+            data,
+        }
+    }
+}
+
 impl ArchivedFile {
     pub fn data(&self) -> &[u8] {
         &self.data
@@ -32,6 +42,15 @@ impl ArchivedFile {
 #[allow(unused, reason = "only the archived variant is used")]
 pub struct Directory {
     entries: Vec<File>,
+}
+
+impl Directory {
+    /// Orders the entries so that [`Self::get`] can find them again.
+    pub fn new(mut entries: Vec<File>) -> Self {
+        entries.sort_unstable_by(|a, b| cmp_key_path(&a.path, &b.path));
+
+        Self { entries }
+    }
 }
 
 impl ArchivedDirectory {
@@ -75,56 +94,5 @@ fn cmp_key_path(key: &str, path: &str) -> Ordering {
         Ordering::Greater
     } else {
         Ordering::Equal
-    }
-}
-
-#[cfg(feature = "blob-write")]
-pub mod write {
-    use camino::Utf8PathBuf;
-    use eyre::{Context, Result};
-    use fs_err as fs;
-
-    use super::*;
-
-    fn encode_file(root: &Utf8Path, path: Utf8PathBuf) -> Result<File> {
-        let mime_type = mime_guess2::from_path(&path).first().map(|m| m.to_string());
-
-        let data = fs::read(&path)?;
-
-        let rel = path
-            .strip_prefix(root)
-            .context("walk escaped from directory root")?;
-
-        let path = rel.to_string().replace('\\', "/");
-
-        Ok(File {
-            path,
-            mime_type,
-            data,
-        })
-    }
-
-    pub fn encode_dir(root: &Utf8Path) -> Result<Directory> {
-        let mut entries = Vec::new();
-        let mut stack = vec![root.to_path_buf()];
-
-        while let Some(dir) = stack.pop() {
-            for entry in fs::read_dir(&dir)? {
-                let entry = entry?;
-                let ty = entry.file_type()?;
-                let path = Utf8PathBuf::try_from(entry.path()).context("Non-UTF8 path")?;
-
-                if ty.is_dir() {
-                    stack.push(path);
-                } else if ty.is_file() {
-                    let entry = encode_file(root, path)?;
-                    entries.push(entry);
-                }
-            }
-        }
-
-        entries.sort_unstable_by(|a, b| a.path.split('/').cmp(b.path.split('/')));
-
-        Ok(Directory { entries })
     }
 }

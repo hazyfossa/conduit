@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+mod assets;
 mod dsl;
 
 use std::path::PathBuf;
@@ -22,7 +23,7 @@ crate::options! {
     /// runtime executable
     file "Runtime" runtime: PathBuf = "conduit-runtime.exe" "Executable (*.exe)|Any (*.*)";
 
-    /// directory holding the static assets to bundle.
+    /// folder or .zip archive holding the static assets to bundle.
     dir "Assets" assets: PathBuf = "assets";
 
     /// executable to write the packaged app into.
@@ -79,8 +80,8 @@ impl Options {
             self.runtime.display()
         );
         ensure!(
-            self.assets.is_dir(),
-            "{} is not a directory",
+            self.assets.is_dir() || (self.assets.is_file() && assets::is_archive(&self.assets)),
+            "{} is neither a folder nor a .zip archive",
             self.assets.display()
         );
         ensure!(
@@ -114,7 +115,10 @@ impl Options {
 pub fn build(options: &Options) -> Result<PathBuf> {
     options.validate()?;
 
-    let project_bundle = bundle_project(&options.assets, options.manifest())
+    let encoded_assets = assets::encode_assets(&options.assets)
+        .context("Failed to read the assets")?;
+
+    let project_bundle = bundle_project(encoded_assets, options.manifest())
         .context("Failed to bundle the project")?;
 
     std::fs::copy(&options.runtime, &options.target)

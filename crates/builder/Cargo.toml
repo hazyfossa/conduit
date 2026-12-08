@@ -5,10 +5,14 @@ edition = "2024"
 
 [dependencies]
 argh = "0.1.19"
-conduit-common = { version = "0.1.0", path = "../common", features = ["blob-write"] }
+camino = "1.2.6"
+conduit-common = { version = "0.1.0", path = "../common" }
 eyre = "0.6.14"
+fs-err = "3.3.2"
+mime_guess2 = "2.3.1"
 native-windows-derive = "1.0.5"
 native-windows-gui = { version = "1.0.13", default-features = false, features = ["file-dialog", "tooltip"] }
 paste = "1.0.15"
 winwin = { version = "0.1.0", path = "../../../winwin", features = ["resources"] }
 windows = { version = "0.62.2", features = ["Win32_System_Console"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
