@@ -45,7 +45,6 @@ pub struct Directory {
 }
 
 impl Directory {
-    /// Orders the entries so that [`Self::get`] can find them again.
     pub fn new(mut entries: Vec<File>) -> Self {
         entries.sort_unstable_by(|a, b| cmp_key_path(&a.path, &b.path));
 

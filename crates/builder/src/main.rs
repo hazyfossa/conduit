@@ -115,8 +115,8 @@ impl Options {
 pub fn build(options: &Options) -> Result<PathBuf> {
     options.validate()?;
 
-    let encoded_assets = assets::encode_assets(&options.assets)
-        .context("Failed to read the assets")?;
+    let encoded_assets =
+        assets::encode_assets(&options.assets).context("Failed to read the assets")?;
 
     let project_bundle = bundle_project(encoded_assets, options.manifest())
         .context("Failed to bundle the project")?;

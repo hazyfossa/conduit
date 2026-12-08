@@ -5,15 +5,13 @@ use std::io::Read;
 
 use camino::{Utf8Path, Utf8PathBuf};
 use conduit_common::blob::{Directory, File};
-use eyre::{Context, Result, bail, ensure};
+use eyre::{Context, OptionExt, Result, bail, ensure};
 use fs_err as fs;
 use zip::ZipArchive;
 
-/// Encodes whatever `path` holds: a directory is walked, a `.zip` archive is
-/// unpacked.
 pub fn encode_assets(path: &std::path::Path) -> Result<Directory> {
     if path.is_dir() {
-        let path = Utf8Path::from_path(path).context("Only UTF-8 paths are supported")?;
+        let path = Utf8Path::from_path(path).ok_or_eyre("Only UTF-8 paths are supported")?;
         return encode_dir(path);
     }
 
@@ -26,7 +24,6 @@ pub fn encode_assets(path: &std::path::Path) -> Result<Directory> {
     encode_zip(path)
 }
 
-/// Whether the name of the file claims it to be a zip archive.
 pub fn is_archive(path: &std::path::Path) -> bool {
     path.extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
@@ -69,8 +66,8 @@ fn encode_file(root: &Utf8Path, path: Utf8PathBuf) -> Result<File> {
 }
 
 fn encode_zip(path: &std::path::Path) -> Result<Directory> {
-    let mut archive = ZipArchive::new(fs::File::open(path)?)
-        .context("Failed to read the archive")?;
+    let mut archive =
+        ZipArchive::new(fs::File::open(path)?).context("Failed to read the archive")?;
 
     // The names are read apart from the contents: a shared root is only known
     // once every entry has been named, and stripping it has to happen before the
@@ -102,14 +99,14 @@ fn encode_zip(path: &std::path::Path) -> Result<Directory> {
     let root = shared_root(entries.iter().map(|(_, name)| name.as_str()));
 
     let mut files = Vec::with_capacity(entries.len());
-    for (index, name) in entries {
+    for (index, name) in &entries {
         let path = match root {
             Some(root) => name[root.len() + 1..].to_string(),
-            None => name,
+            None => name.to_string(),
         };
 
         let mut file = archive
-            .by_index(index)
+            .by_index(*index)
             .context("Failed to read an archive entry")?;
 
         // The size an entry declares is attacker supplied, so it only ever hints
@@ -126,7 +123,7 @@ fn encode_zip(path: &std::path::Path) -> Result<Directory> {
     Ok(Directory::new(files))
 }
 
-/// The path an entry is served under, relative to the root of the archive.
+// The path an entry is served under, relative to the root of the archive.
 fn entry_key(name: &str) -> Result<String> {
     let mut segments = Vec::new();
     for segment in name.split(['/', '\\']) {
@@ -144,10 +141,6 @@ fn entry_key(name: &str) -> Result<String> {
     Ok(segments.join("/"))
 }
 
-/// The single top level directory all of the entries share, if there is one.
-///
-/// Archives of a folder are usually made by compressing the folder itself, which
-/// nests every asset one level below a directory that is not part of any url.
 fn shared_root<'a>(names: impl Iterator<Item = &'a str>) -> Option<&'a str> {
     let mut root = None;
     for name in names {

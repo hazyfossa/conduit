@@ -878,7 +878,6 @@ pub mod helpers {
         use eyre::Result;
         use native_windows_gui as nwg;
 
-        /// Runs a picker and writes whatever the user chose into the editor.
         pub fn pick(window: &nwg::Window, dialog: &nwg::FileDialog, input: &nwg::TextInput) {
             if !dialog.run(Some(window)) {
                 return;
@@ -889,7 +888,6 @@ pub mod helpers {
             }
         }
 
-        /// Shows the outcome of a build, both in the status line and as a dialog.
         pub fn report(window: &nwg::Window, status: &nwg::Label, outcome: Result<PathBuf>) {
             match outcome {
                 Ok(target) => {
