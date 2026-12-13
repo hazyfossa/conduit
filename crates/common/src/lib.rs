@@ -7,7 +7,6 @@ use rkyv::{rancor, util::AlignedVec};
 use crate::blob::Directory;
 
 pub mod blob;
-
 pub const RESOURCE_ID: &str = "CONDUIT";
 
 #[derive(Debug, Archive, Serialize)]
@@ -53,4 +52,10 @@ pub fn bundle_project(assets: Directory, manifest: Manifest) -> Result<AlignedVe
     let builder = ProjectBuilder { manifest, assets };
 
     rkyv::to_bytes::<rancor::Error>(&builder).context("Failed to serialize")
+}
+
+#[derive(Debug, Archive, Serialize)]
+pub struct RuntimeMeta {
+    version: u32,
+    encrypted: bool,
 }

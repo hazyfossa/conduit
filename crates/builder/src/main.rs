@@ -8,12 +8,11 @@ use std::process::ExitCode;
 
 use conduit_common::Manifest;
 use conduit_common::{RESOURCE_ID, bundle_project};
-use eyre::{Context, Result, bail, ensure};
+use eyre::{Context, OptionExt, Result, bail, ensure};
 use native_windows_gui as nwg;
 use nwg::NativeUi;
-use winwin::resources::{ResourceUpdateTx, resource_kind};
-
-// TODO: check runtime version (and separate 'encoding' version)
+use winwin::resources::resource_kind::VersionInfo;
+use winwin::resources::{RemoteExe, ResourceUpdateTx, resource_kind};
 
 crate::options! {
     window: { title: "Conduit Builder", size: (540, 500), columns: 4 },
@@ -105,6 +104,19 @@ impl Options {
         ensure!(
             self.width != 0 && self.height != 0,
             "The window size must not be zero"
+        );
+
+        let runtime = RemoteExe::open(&self.runtime)?;
+        let runtime_version = runtime
+            .resources()
+            .open::<VersionInfo>()?
+            .ok_or_eyre("Runtime is malformed: no VersionInfo")?
+            .product_version()
+            .ok_or_eyre("Runtime is malformed: no product version")?;
+
+        ensure!(
+            runtime_version.0 == 0 && runtime_version.1 == 1,
+            "Runtime version mismatch. Update either the builder, or the runtime"
         );
 
         Ok(())
