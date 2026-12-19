@@ -38,10 +38,15 @@
 //! | `text`   | text                          | label, editor         |
 //! | `number` | text, parsed into the type    | two settings per row  |
 //! | `check`  | checkbox                      | four settings per row |
+//! | `custom` | a [`Component`] of the app    | the component decides |
 //!
 //! The kind also decides how the value reaches the command line: `check` becomes
 //! a switch, everything else an option. A checked setting therefore has to start
 //! unchecked, because an argh switch cannot express a default of `true`.
+//!
+//! A `custom` setting names an application type implementing [`Component`] (an
+//! `NwgPartial` struct). The DSL still owns the value, the default and the flag;
+//! the component owns every control of the editor.
 //!
 //! [`helpers`] holds the front-end code the generated entry point calls into, so
 //! the application itself is only the setting list and the action.
@@ -124,6 +129,17 @@ impl Setting for u32 {
     fn shown(&self) -> String {
         self.to_string()
     }
+}
+
+pub trait Component {
+    type Value;
+
+    // An NwgPartial never sees the parent form, so init hands it the window
+    // (for dialog ownership), the caption and the declared default.
+    fn init(&self, window: &nwg::Window, label: &str, default: &Self::Value);
+    fn layout(&self, flow: &mut GridFlow);
+    fn read(&self, label: &str) -> Result<Self::Value>;
+    fn tips(&self, tooltip: &nwg::Tooltip, text: &str);
 }
 
 /// Reads a setting back out of a text editor, naming the one that failed.
@@ -296,6 +312,18 @@ macro_rules! options {
 
     (@field_list $title:tt $size:tt $columns:tt $about:tt $action:tt [$($done:tt)*]
         [$($docs:tt)*] [$($others:tt)*]
+        custom $label:literal $name:ident : $ty:tt = $default:literal $component:path ;
+        $($rest:tt)*) =>
+    {
+        $crate::options!(@field_list $title $size $columns $about $action
+            [$($done)* ( $(#[$others])* $(#[doc = $docs])* $label $name $ty $default
+                custom 4 0 [component $component] [ $($docs)* ] )]
+            [] [] $($rest)*
+        );
+    };
+
+    (@field_list $title:tt $size:tt $columns:tt $about:tt $action:tt [$($done:tt)*]
+        [$($docs:tt)*] [$($others:tt)*]
         check $label:literal $name:ident : bool = false ; $($rest:tt)*) =>
     {
         $crate::options!(@field_list $title $size $columns $about $action
@@ -337,6 +365,7 @@ macro_rules! options {
         $crate::options!(@cli_impl self options [] $($fields)*);
         $crate::options!(@cli_command $action self options lines [] $($fields)*);
         $crate::options!(@gui_fields $title $size [] $($fields)*);
+        $crate::options!(@gui_init self [] $($fields)*);
         $crate::options!(@gui_layout $columns self flow [] $($fields)*);
         $crate::options!(@gui_read self [] $($fields)*);
         $crate::options!(@gui_pick [] $($fields)*);
@@ -362,6 +391,7 @@ macro_rules! options {
                 nwg::Font::set_global_family("Segoe UI").expect("Failed to set the default font");
 
                 let _form = Gui::build_ui(Gui::default()).expect("Failed to build the UI");
+                _form.init();
                 _form.layout();
                 _form.tips();
 
@@ -585,6 +615,20 @@ macro_rules! options {
         );
     };
 
+    (@gui_fields $title:literal $size:tt [$($acc:tt)*]
+        ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt
+            custom $span:literal $editor:literal [component $component:path] $tip:tt)
+        $($rest:tt)*) =>
+    {
+        $crate::options!(@gui_fields $title $size
+            [$($acc)*
+                #[nwg_partial(parent: window)]
+                [< $name _component >]: $component,
+            ]
+            $($rest)*
+        );
+    };
+
     (@gui_fields $title:literal $size:tt [$($acc:tt)*]) => {
         ::paste::paste! {
             #[derive(Default, native_windows_derive::NwgUi)]
@@ -617,6 +661,17 @@ macro_rules! options {
     {
         $crate::options!(@gui_layout $columns $self $flow
             [$($acc)* $flow.group(1).cell(1, &$self.[< $name _check >]).end();]
+            $($rest)*
+        );
+    };
+
+    (@gui_layout $columns:literal $self:tt $flow:tt [$($acc:tt)*]
+        ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt
+            custom $span:literal $editor:literal [component $component:path] $tip:tt)
+        $($rest:tt)*) =>
+    {
+        $crate::options!(@gui_layout $columns $self $flow
+            [$($acc)* $crate::dsl::Component::layout(&$self.[< $name _component >], &mut $flow);]
             $($rest)*
         );
     };
@@ -673,6 +728,17 @@ macro_rules! options {
     };
 
     (@gui_read $self:tt [$($acc:tt)*]
+        ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt
+            custom $span:literal $editor:literal [component $component:path] $tip:tt)
+        $($rest:tt)*) =>
+    {
+        $crate::options!(@gui_read $self
+            [$($acc)* $name: $crate::dsl::Component::read(&$self.[< $name _component >], $label)?,]
+            $($rest)*
+        );
+    };
+
+    (@gui_read $self:tt [$($acc:tt)*]
         ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt $widget:ident
             $span:literal $editor:literal $browse:tt $tip:tt) $($rest:tt)*) =>
     {
@@ -691,6 +757,41 @@ macro_rules! options {
                     Ok(Options {
                         $($acc)*
                     })
+                }
+            }
+        }
+    };
+
+    (@gui_init $self:tt [$($acc:tt)*]
+        ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt
+            custom $span:literal $editor:literal [component $component:path] $tip:tt)
+        $($rest:tt)*) =>
+    {
+        $crate::options!(@gui_init $self
+            [$($acc)*
+                $crate::dsl::Component::init(
+                    &$self.[< $name _component >],
+                    &$self.window,
+                    $label,
+                    &<$ty as $crate::dsl::Setting>::from_source($default),
+                );
+            ]
+            $($rest)*
+        );
+    };
+
+    (@gui_init $self:tt [$($acc:tt)*]
+        ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt $widget:ident
+            $span:literal $editor:literal $browse:tt $tip:tt) $($rest:tt)*) =>
+    {
+        $crate::options!(@gui_init $self [$($acc)*] $($rest)*);
+    };
+
+    (@gui_init $self:ident [$($acc:tt)*]) => {
+        ::paste::paste! {
+            impl Gui {
+                fn init(&$self) {
+                    $($acc)*
                 }
             }
         }
@@ -738,7 +839,24 @@ macro_rules! options {
             $span:literal $editor:literal $browse:tt [$($tip:literal)+]) $($rest:tt)*) =>
     {
         $crate::options!(@gui_tips $self
-            [$($acc)* $self.tooltip.register(&$self.[< $name _check >], concat!($($tip)*).trim());]
+            [$($acc)* $self.tooltip.register(&$self.[< $name _check >], concat!($($tip),*).trim());]
+            $($rest)*
+        );
+    };
+
+    (@gui_tips $self:tt [$($acc:tt)*]
+        ($(#[$attr:meta])* $label:literal $name:ident $ty:tt $default:tt
+            custom $span:literal $editor:literal [component $component:path] [$($tip:literal)+])
+        $($rest:tt)*) =>
+    {
+        $crate::options!(@gui_tips $self
+            [$($acc)*
+                $crate::dsl::Component::tips(
+                    &$self.[< $name _component >],
+                    &$self.tooltip,
+                    concat!($($tip),*).trim(),
+                );
+            ]
             $($rest)*
         );
     };
@@ -749,8 +867,8 @@ macro_rules! options {
     {
         $crate::options!(@gui_tips $self
             [$($acc)*
-                $self.tooltip.register(&$self.[< $name _label >], concat!($($tip)*).trim());
-                $self.tooltip.register(&$self.[< $name _input >], concat!($($tip)*).trim());
+                $self.tooltip.register(&$self.[< $name _label >], concat!($($tip),*).trim());
+                $self.tooltip.register(&$self.[< $name _input >], concat!($($tip),*).trim());
             ]
             $($rest)*
         );
@@ -878,7 +996,11 @@ pub mod helpers {
         use eyre::Result;
         use native_windows_gui as nwg;
 
-        pub fn pick(window: &nwg::Window, dialog: &nwg::FileDialog, input: &nwg::TextInput) {
+        pub fn pick(
+            window: impl Into<nwg::ControlHandle>,
+            dialog: &nwg::FileDialog,
+            input: &nwg::TextInput,
+        ) {
             if !dialog.run(Some(window)) {
                 return;
             }
