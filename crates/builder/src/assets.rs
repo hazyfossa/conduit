@@ -1,7 +1,10 @@
 //! Reading a project's assets out of the filesystem, either a folder or a
 //! `.zip` archive holding it.
 
+use std::convert::Infallible;
 use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
 
 use camino::{Utf8Path, Utf8PathBuf};
 use conduit_common::blob::{Directory, File};
@@ -9,24 +12,58 @@ use eyre::{Context, OptionExt, Result, bail, ensure};
 use fs_err as fs;
 use zip::ZipArchive;
 
-pub fn encode_assets(path: &std::path::Path) -> Result<Directory> {
-    if path.is_dir() {
-        let path = Utf8Path::from_path(path).ok_or_eyre("Only UTF-8 paths are supported")?;
-        return encode_dir(path);
-    }
+use crate::dsl::Setting;
 
-    ensure!(
-        path.is_file() && is_archive(path),
-        "{} is neither a folder nor a .zip archive",
-        path.display()
-    );
-
-    encode_zip(path)
+#[derive(Clone, Debug)]
+pub enum AssetSource {
+    Folder(PathBuf),
+    Zip(PathBuf),
 }
 
-pub fn is_archive(path: &std::path::Path) -> bool {
-    path.extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
+impl AssetSource {
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::Folder(path) | Self::Zip(path) => path,
+        }
+    }
+}
+
+impl FromStr for AssetSource {
+    type Err = Infallible;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        Ok(if let Some(path) = text.strip_prefix("zip:") {
+            Self::Zip(path.into())
+        } else {
+            Self::Folder(text.strip_prefix("folder:").unwrap_or(text).into())
+        })
+    }
+}
+
+impl Setting for AssetSource {
+    type Source = &'static str;
+
+    fn from_source(source: Self::Source) -> Self {
+        source.parse().unwrap()
+    }
+
+    fn shown(&self) -> String {
+        let kind = match self {
+            Self::Folder(_) => "folder",
+            Self::Zip(_) => "zip archive",
+        };
+        format!("{} ({kind})", self.path().display())
+    }
+}
+
+pub fn encode_assets(source: &AssetSource) -> Result<Directory> {
+    match source {
+        AssetSource::Folder(path) => {
+            let path = Utf8Path::from_path(path).ok_or_eyre("Only UTF-8 paths are supported")?;
+            encode_dir(path)
+        }
+        AssetSource::Zip(path) => encode_zip(path),
+    }
 }
 
 fn encode_dir(root: &Utf8Path) -> Result<Directory> {

@@ -87,7 +87,7 @@ pub mod resources {
 
     pub fn load_project_blob() -> Result<Project> {
         let project_resource = current_resources()
-            .open::<resource_kind::Data>(RESOURCE_ID)?
+            .open_id::<resource_kind::Data>(RESOURCE_ID)?
             .ok_or_eyre("Primary resource not found")?;
 
         ProjectData::load_from_bytes(project_resource).context("Primary resource is corrupted")

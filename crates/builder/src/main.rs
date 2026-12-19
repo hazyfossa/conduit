@@ -1,11 +1,14 @@
 #![windows_subsystem = "windows"]
 
+mod asset_picker;
 mod assets;
 mod dsl;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use asset_picker::AssetSourcePicker;
+use assets::AssetSource;
 use conduit_common::Manifest;
 use conduit_common::{RESOURCE_ID, bundle_project};
 use eyre::{Context, OptionExt, Result, bail, ensure};
@@ -23,7 +26,8 @@ crate::options! {
     file "Runtime" runtime: PathBuf = "conduit-runtime.exe" "Executable (*.exe)|Any (*.*)";
 
     /// folder or .zip archive holding the static assets to bundle.
-    dir "Assets" assets: PathBuf = "assets";
+    /// on the command line, `zip:path` picks an archive; a bare path is a folder.
+    custom "Assets" assets: AssetSource = "assets" AssetSourcePicker;
 
     /// executable to write the packaged app into.
     save "Target" target: PathBuf = "app.exe" "Executable (*.exe)|Any (*.*)";
@@ -78,11 +82,14 @@ impl Options {
             "{} is not a file",
             self.runtime.display()
         );
-        ensure!(
-            self.assets.is_dir() || (self.assets.is_file() && assets::is_archive(&self.assets)),
-            "{} is neither a folder nor a .zip archive",
-            self.assets.display()
-        );
+        match &self.assets {
+            AssetSource::Folder(path) => {
+                ensure!(path.is_dir(), "{} is not a folder", path.display());
+            }
+            AssetSource::Zip(path) => {
+                ensure!(path.is_file(), "{} is not a file", path.display());
+            }
+        }
         ensure!(
             !self.target.exists() || self.target.is_file(),
             "{} is not a file",
