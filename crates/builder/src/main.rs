@@ -127,17 +127,18 @@ impl Options {
         );
 
         let runtime = RemoteExe::open(&self.runtime)?;
-        let runtime_version = runtime
-            .resources()
-            .open::<VersionInfo>()?
-            .ok_or_eyre("Runtime is malformed: no VersionInfo")?
-            .product_version()
-            .ok_or_eyre("Runtime is malformed: no product version")?;
+        let version_info = runtime.resources().open::<VersionInfo>()?;
 
-        ensure!(
-            runtime_version.0 == 0 && runtime_version.1 == 1,
-            "Runtime version mismatch. Update either the builder, or the runtime"
-        );
+        if let Some(version_info) = version_info {
+            let runtime_version = version_info
+                .product_version()
+                .ok_or_eyre("Runtime is malformed: no product version")?;
+
+            ensure!(
+                runtime_version.0 == 0 && runtime_version.1 == 1,
+                "Runtime version mismatch. Update either the builder, or the runtime"
+            );
+        }
 
         Ok(())
     }
