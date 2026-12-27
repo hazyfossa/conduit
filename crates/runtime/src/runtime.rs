@@ -1,6 +1,6 @@
 use std::{env, path::PathBuf, sync::OnceLock};
 
-use conduit_common::Project;
+use conduit_common::{Project, ProjectDefinition};
 use eyre::{Context, OptionExt, Result};
 
 use winit::{
@@ -20,7 +20,8 @@ use wry::{
 use crate::{
     Action,
     actions::{ActionEvent, create_ipc_host},
-    assets::create_asset_handler,
+    assets::{Assets, create_asset_handler},
+    remote,
     utils::{
         warn::WarnExt,
         window::{lock_aspect_ratio, maybe_fullscreen},
@@ -61,12 +62,13 @@ fn handle_window_request(url: String, _features: NewWindowFeatures) -> NewWindow
 
 pub struct App {
     project: Project,
+    assets: Option<Assets>,
     window: Option<Window>,
     webview: Option<WebView>,
 }
 
 impl App {
-    fn load(project: Project) -> Self {
+    fn load(project: Project, assets: Assets) -> Self {
         const CONDUIT_VERSION: &str = env!("CARGO_PKG_VERSION");
         const CONDUIT_BUILD_ID: u64 = const_random::const_random!(u64);
 
@@ -85,6 +87,7 @@ impl App {
 
         Self {
             project,
+            assets: Some(assets),
             window: None,
             webview: None,
         }
@@ -96,13 +99,14 @@ impl App {
     }
 
     fn create_webview(&mut self) -> Result<()> {
+        let assets = self.assets.take().expect("The webview is created once");
         let window = &self.current_window()?;
 
         // TODO: switch domains (multi-bundle)
         let index_url = format!("bundled://conduit/{}", self.project.index);
 
         let ipc_host = create_ipc_host();
-        let asset_handler = create_asset_handler(self.project);
+        let asset_handler = create_asset_handler(self.project, assets);
 
         let theme = match self.project.dark_theme {
             true => wry::Theme::Dark,
@@ -219,8 +223,18 @@ fn init_event_loop() -> Result<EventLoop<ActionEvent>> {
     Ok(event_loop)
 }
 
-pub fn run(project: Project) -> Result<()> {
-    let mut app = App::load(project);
+pub fn run(definition: ProjectDefinition) -> Result<()> {
+    let (project, assets) = match definition {
+        ProjectDefinition::Bundled(project) => (project, Assets::Bundled),
+        ProjectDefinition::Remote(url) => {
+            let agent = remote::agent();
+            let project = remote::load_manifest(&agent, &url)
+                .context("Failed to load the remote manifest")?;
+            (project, Assets::Remote { agent, base: url })
+        }
+    };
+
+    let mut app = App::load(project, assets);
     let event_loop = init_event_loop()?;
     event_loop.run_app(&mut app)?;
 

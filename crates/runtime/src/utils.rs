@@ -81,15 +81,18 @@ pub mod tracing {
 }
 
 pub mod resources {
-    use conduit_common::{Project, ProjectData, RESOURCE_ID};
+    use conduit_common::{ArchivedProjectSource, ProjectDefinition, RESOURCE_ID};
     use eyre::{Context, OptionExt, Result};
     use winwin::resources::{current_resources, resource_kind};
 
-    pub fn load_project_blob() -> Result<Project> {
+    pub fn load_project_definition() -> Result<ProjectDefinition> {
         let project_resource = current_resources()
             .open_id::<resource_kind::Data>(RESOURCE_ID)?
             .ok_or_eyre("Primary resource not found")?;
 
-        ProjectData::load_from_bytes(project_resource).context("Primary resource is corrupted")
+        let source = ArchivedProjectSource::load_from_bytes(project_resource)
+            .context("Primary resource is corrupted")?;
+
+        ProjectDefinition::from_source(source)
     }
 }

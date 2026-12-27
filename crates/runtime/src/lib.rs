@@ -1,28 +1,35 @@
 pub mod actions;
 mod assets;
+mod remote;
 mod runtime;
 mod utils;
 
 use std::thread;
 
 use bon::builder;
-use conduit_common::Project;
 use eyre::Result;
 
 pub use eyre;
 pub use tracing;
 
 pub use actions::Action;
+pub use conduit_common::{Project, ProjectDefinition, RemoteUrl};
 pub use runtime::{App, Runtime, RuntimeHandle};
 
 #[builder(finish_fn(name = run))]
-pub fn runtime(#[builder(default = true)] tracing: bool, project: Option<Project>) -> Result<()> {
+pub fn runtime(
+    #[builder(default = true)] tracing: bool,
+    project: Option<ProjectDefinition>,
+) -> Result<()> {
     if tracing {
         utils::tracing::init_tracing();
     }
-    let project = project.unwrap_or(utils::resources::load_project_blob()?);
+    let definition = match project {
+        Some(definition) => definition,
+        None => utils::resources::load_project_definition()?,
+    };
 
-    runtime::run(project)?;
+    runtime::run(definition)?;
 
     Ok(())
 }

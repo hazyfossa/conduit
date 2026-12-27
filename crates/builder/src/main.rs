@@ -3,17 +3,22 @@
 mod asset_picker;
 mod assets;
 mod dsl;
+mod output;
+mod output_picker;
 
+use std::path::Path;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use asset_picker::AssetSourcePicker;
 use assets::AssetSource;
 use conduit_common::Manifest;
-use conduit_common::{RESOURCE_ID, bundle_project};
+use conduit_common::{RESOURCE_ID, bundle_manifest, bundle_project, bundle_remote};
 use eyre::{Context, OptionExt, Result, bail, ensure};
 use native_windows_gui as nwg;
 use nwg::NativeUi;
+use output::OutputMode;
+use output_picker::OutputModePicker;
 use winwin::resources::resource_kind::VersionInfo;
 use winwin::resources::{RemoteExe, ResourceUpdateTx, resource_kind};
 
@@ -27,7 +32,13 @@ crate::options! {
 
     /// folder or .zip archive holding the static assets to bundle.
     /// on the command line, `zip:path` picks an archive; a bare path is a folder.
+    /// ignored in remote output mode: upload the assets to the server instead.
     custom "Assets" assets: AssetSource = "assets" AssetSourcePicker;
+
+    /// how the app ships: `bundled` embeds the assets into the executable,
+    /// `remote:<https url>` serves them from the url and writes a `manifest`
+    /// file next to the target to upload alongside the assets.
+    custom "Output" output: OutputMode = "bundled" OutputModePicker;
 
     /// executable to write the packaged app into.
     save "Target" target: PathBuf = "app.exe" "Executable (*.exe)|Any (*.*)";
@@ -82,12 +93,14 @@ impl Options {
             "{} is not a file",
             self.runtime.display()
         );
-        match &self.assets {
-            AssetSource::Folder(path) => {
-                ensure!(path.is_dir(), "{} is not a folder", path.display());
-            }
-            AssetSource::Zip(path) => {
-                ensure!(path.is_file(), "{} is not a file", path.display());
+        if matches!(self.output, OutputMode::Bundled) {
+            match &self.assets {
+                AssetSource::Folder(path) => {
+                    ensure!(path.is_dir(), "{} is not a folder", path.display());
+                }
+                AssetSource::Zip(path) => {
+                    ensure!(path.is_file(), "{} is not a file", path.display());
+                }
             }
         }
         ensure!(
@@ -130,15 +143,22 @@ impl Options {
     }
 }
 
-/// Clones the runtime into the target and embeds the bundled assets in it.
+/// Clones the runtime into the target and embeds the project in it: either the
+/// bundled assets, or the remote url plus a `manifest` file written next to it.
 pub fn build(options: &Options) -> Result<PathBuf> {
     options.validate()?;
 
-    let encoded_assets =
-        assets::encode_assets(&options.assets).context("Failed to read the assets")?;
-
-    let project_bundle = bundle_project(encoded_assets, options.manifest())
-        .context("Failed to bundle the project")?;
+    let project_bundle = match &options.output {
+        OutputMode::Bundled => {
+            let encoded_assets =
+                assets::encode_assets(&options.assets).context("Failed to read the assets")?;
+            bundle_project(encoded_assets, options.manifest())
+                .context("Failed to bundle the project")?
+        }
+        OutputMode::Remote(url) => {
+            bundle_remote(url.clone()).context("Failed to bundle the remote url")?
+        }
+    };
 
     std::fs::copy(&options.runtime, &options.target)
         .context("Failed to write the target executable")?;
@@ -151,6 +171,17 @@ pub fn build(options: &Options) -> Result<PathBuf> {
     update
         .commit()
         .context("Failed to commit the bundled resources")?;
+
+    if matches!(options.output, OutputMode::Remote(_)) {
+        let manifest =
+            bundle_manifest(options.manifest()).context("Failed to bundle the manifest")?;
+        let manifest_path = options
+            .target
+            .parent()
+            .unwrap_or(Path::new("."))
+            .join("manifest");
+        std::fs::write(&manifest_path, &manifest).context("Failed to write the manifest file")?;
+    }
 
     Ok(options.target.clone())
 }
